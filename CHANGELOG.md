@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
+### Added
+
+- **内容嗅探**：自动发现与 `--history` 不再依赖 `.txt` 扩展名，
+  `.log` / `.dat` / `.trace` / 无后缀文件均可识别（只读前 64KB）
+- 嗅探判据：5 个强特征任一命中，或 6 个弱特征命中 ≥2 个
+- 二进制识别：前 4KB 含 `NUL` 直接判为非日志
+- 单文件 512MB 上限保护，避免误读大文件时吃满内存
+
+### Changed
+
+- 目录扫描跳过 `.git` / `target` / `vendor` / `node_modules` / `.github`
+- 用 `-f` 显式指定的非日志文件：打一行提示后仍尝试解析，不直接拒绝
+- 自动发现优先级：头部已含 `CombatGameStart` > 体积更大
+
 ## [0.3.0] - 2026-12-05
 
 ### Added
@@ -28,5 +44,6 @@
 - 回大厅的重连被误算进上一局（网络窗口收敛到「结束 +15s」）
 - 探测 ping 污染建链统计（只统计本局战斗服与中继目标）
 
-[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.4.0
 [0.3.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.3.0

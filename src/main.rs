@@ -52,48 +52,50 @@ fn fail(msg: &str, code: u8) -> ExitCode {
 
 fn find_default_log() -> Option<PathBuf> {
     let dir = env::current_dir().ok()?;
-    let mut best: Option<(PathBuf, u64)> = None;
+    // (路径, 大小, 头部是否已有对局)
+    let mut best: Option<(PathBuf, u64, bool)> = None;
     for entry in fs::read_dir(dir).ok()?.flatten() {
         let p = entry.path();
-        if p.extension().and_then(|s| s.to_str()) != Some("txt") {
+        if !p.is_file() {
             continue;
         }
         let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        if let Ok(bytes) = fs::read(&p) {
-            let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512 * 1024)]);
-            if (head.contains("CombatGameStart") || head.contains("[SCRIPT]"))
-                && best.as_ref().map(|(_, l)| len > *l).unwrap_or(true)
-            {
-                best = Some((p, len));
-            }
+        if len < 64 {
+            continue;
+        }
+        // 只看内容，不看扩展名
+        let sn = logparse::sniff_file(&p);
+        if !sn.is_log {
+            continue;
+        }
+        let better = match &best {
+            None => true,
+            Some((_, blen, bcombat)) => (sn.has_combat, len) > (*bcombat, *blen),
+        };
+        if better {
+            best = Some((p, len, sn.has_combat));
         }
     }
-    best.map(|(p, _)| p)
+    best.map(|(p, _, _)| p)
 }
 
-/// 递归收集目录下的 .txt（最多 2 层，避免误扫巨量文件）
+/// 递归收集目录下的日志文件（最多 2 层）：**按内容识别，不看扩展名**。
 fn collect_logs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    const SKIP_DIRS: [&str; 5] = [".git", "target", "vendor", "node_modules", ".github"];
+
     let rd = match fs::read_dir(dir) {
         Ok(r) => r,
         Err(_) => return,
     };
     for e in rd.flatten() {
         let p = e.path();
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
         if p.is_dir() {
-            if depth > 1 {
+            if depth > 1 && !SKIP_DIRS.contains(&name) {
                 collect_logs(&p, depth - 1, out);
             }
-        } else if p.extension().and_then(|s| s.to_str()) == Some("txt") {
-            // 嗅探前 64KB：只收集看起来像游戏日志的 txt，避免把报表/笔记也读进来
-            let looks_like_log = fs::read(&p)
-                .map(|b| {
-                    let head = String::from_utf8_lossy(&b[..b.len().min(64 * 1024)]);
-                    head.contains("CombatGameStart") || head.contains("[SCRIPT]")
-                })
-                .unwrap_or(false);
-            if looks_like_log {
-                out.push(p);
-            }
+        } else if p.is_file() && logparse::sniff_file(&p).is_log {
+            out.push(p);
         }
     }
 }
@@ -200,7 +202,21 @@ fn main() -> ExitCode {
     let mut conns = Vec::new();
     let mut problems: Vec<String> = Vec::new();
 
+    // 超过 512MB 的「日志」基本不是本工具的目标文件，直接拒绝，避免把内存吃满
+    const MAX_BYTES: u64 = 512 * 1024 * 1024;
+
     for path in &files {
+        if let Ok(meta) = fs::metadata(path) {
+            if meta.len() > MAX_BYTES {
+                problems.push(format!(
+                    "{} 有 {:.1} GB，超过 512MB 上限，已跳过",
+                    path.display(),
+                    meta.len() as f64 / 1024.0 / 1024.0 / 1024.0
+                ));
+                continue;
+            }
+        }
+
         let text = match read_log(path) {
             Ok(t) => t,
             Err(e) => return fail(&e, 1),
@@ -208,6 +224,18 @@ fn main() -> ExitCode {
         if text.trim().is_empty() {
             problems.push(format!("{} 是空文件，已跳过", path.display()));
             continue;
+        }
+
+        // 内容嗅探：不依赖扩展名；不像日志也给个提示，但不阻止解析（格式可能变过）
+        let head = text
+            .get(..logparse::SNIFF_BYTES.min(text.len()))
+            .unwrap_or(&text);
+        let sn = logparse::sniff_text(head);
+        if !sn.is_log {
+            eprintln!(
+                "提示：{} 的内容不太像平安京客户端日志，仍会尝试解析。",
+                path.display()
+            );
         }
         total_lines += text.lines().count();
         total_bytes += text.len();

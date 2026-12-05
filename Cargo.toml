@@ -1,6 +1,6 @@
 [package]
 name = "paj-match-report"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.70"
 description = "决战！平安京 对局日志：敌我阵容 + 网络档案 + 匹配画像提取"
