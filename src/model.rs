@@ -1,0 +1,160 @@
+//! 数据模型：玩家、对局、连接、网络与帧率统计。
+
+// ───────────────────────────── 数据模型 ─────────────────────────────
+
+#[derive(Debug, Clone)]
+pub struct Player {
+    pub guid: String,
+    pub name: String,
+    pub is_robot: bool,
+    pub rank_level: Option<f64>,
+    pub rank_score: Option<f64>,
+    pub match_score: Option<f64>,
+    pub model_rank_elo: Option<f64>,
+    pub amended_score: Option<f64>,
+
+    // —— 组队：group_guid 相同 = 同一车队/双排 ——
+    pub group_guid: String,
+    // —— 实验分组（服务器下发的 fuli_exp_parm）——
+    pub is_supai: Option<bool>,
+    pub fixed_ai_faction: Option<i64>,
+    pub lose3_prob: f64,
+    pub proto_group: Option<i64>,
+    pub huiliu: Option<bool>,
+    // —— 是不是「我」——
+    pub is_me: bool,
+}
+
+impl Player {
+    /// 实验组缩写：S=supai 组 / L=连败补偿组(3lose>0) / H=回流 / P<n>=fuli_proto_exp 组
+    pub fn exp_tags(&self) -> String {
+        if self.is_robot {
+            return "—".to_string();
+        }
+        let mut t = String::new();
+        if self.is_supai == Some(true) {
+            t.push('S');
+        }
+        if self.lose3_prob > 0.0 {
+            t.push('L');
+        }
+        if self.huiliu == Some(true) {
+            t.push('H');
+        }
+        if let Some(g) = self.proto_group {
+            t.push_str(&format!("P{g}"));
+        }
+        if t.is_empty() {
+            "—".to_string()
+        } else {
+            t
+        }
+    }
+
+    pub fn elo(&self) -> Option<f64> {
+        self.model_rank_elo.filter(|v| *v > 0.0)
+    }
+}
+
+impl Player {
+    pub fn rated(&self) -> bool {
+        !self.is_robot
+    }
+}
+
+#[derive(Default, Debug, Clone)]
+pub struct NetStat {
+    pub count: usize,
+    pub total_ms: f64,
+    pub max_ms: f64,
+    pub rtt_sum: f64,
+    pub rtt_n: usize,
+    pub rtt_max: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct FpsStat {
+    pub avg: f64,
+    pub med: f64,
+    pub longest: f64,
+    pub jank: f64,
+    pub freeze: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct Conn {
+    pub time: String,
+    pub secs: f64,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Match {
+    pub seq: usize,
+    pub time: String,
+    pub secs: f64,
+    pub end_secs: f64,
+
+    // —— 服务器档案 ——
+    pub cid: String,
+    pub subid: String,
+    pub server_name: String,
+    pub battle_ip: String,
+    #[allow(dead_code)]
+    pub gate_ip: String,
+    pub gate_port: String,
+    pub map_name: String,
+    pub match_id: String,
+    /// 全局唯一的对局 id，用于多文件合并去重
+    pub map_guid: String,
+    /// 该局来自哪个日志文件
+    pub source: String,
+    /// 日志日期（YYYY-MM-DD），用于跨文件排序
+    pub date: String,
+    pub nat_map: Vec<(String, String)>, // (节点名, ip:port)
+
+    // —— 局内身份 ——
+    pub my_guid: String,
+    pub allies: Vec<Player>,
+    pub enemies: Vec<Player>,
+    pub ally_faction: usize,
+    pub this_faction: Option<i64>,
+
+    // —— 时间线 ——
+    pub over_time: Option<String>,
+    pub over_time_secs: Option<f64>,
+    pub duration_secs: Option<f64>,
+    pub load_secs: Option<f64>,
+    pub win: Option<bool>,
+    pub hero_id: Option<String>,
+    pub bans: Vec<String>,
+
+    // —— 网络 ——
+    pub connects: Vec<Conn>,
+    pub reconnect_targets: Vec<Conn>,
+    pub close_reasons: Vec<String>,
+    pub close_normal: usize,
+    pub net: NetStat,
+    pub use_kcp: bool,
+    pub local_ip: String,
+    pub network: String,
+
+    // —— 体验 ——
+    pub fps: Option<FpsStat>,
+    pub thermal_max: Option<i64>,
+    pub signals: Option<i64>,
+    pub quick_chat: Vec<(String, i64)>,
+    pub surrender_rounds: usize,
+}
+
+impl Match {
+    pub fn is_ai_game(&self) -> bool {
+        !self.enemies.is_empty() && self.enemies.iter().all(|p| p.is_robot)
+    }
+
+    pub fn primary_conn(&self) -> Option<&Conn> {
+        self.connects.first()
+    }
+}
+

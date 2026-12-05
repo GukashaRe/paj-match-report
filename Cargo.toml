@@ -1,0 +1,22 @@
+[package]
+name = "paj-match-report"
+version = "0.3.0"
+edition = "2021"
+description = "决战！平安京 对局日志：敌我阵容 + 网络档案 + 匹配画像提取"
+license = "MIT"
+
+[lib]
+name = "paj_match_report"
+path = "src/lib.rs"
+
+[[bin]]
+name = "paj-match-report"
+path = "src/main.rs"
+
+[dependencies]
+# 只开 std：不开 derive/assert，避免拉测试依赖；颜色用后处理上色，绕开 ansi 特性
+tabled = { version = "0.22", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 2
+strip = true
