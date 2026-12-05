@@ -5,8 +5,12 @@ use std::path::PathBuf;
 
 use paj_match_report::logparse;
 
+/// 测试用临时目录：放在 target/ 下，避免系统 TEMP 在受限环境里不可写
 fn tmp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("paj-sniff-{}-{}", tag, std::process::id()));
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("test-tmp");
+    let d = base.join(format!("sniff-{}-{}", tag, std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -92,6 +96,8 @@ fn sniff_file_ignores_extension() {
 
 #[test]
 fn sniff_file_missing_path_is_safe() {
-    let missing = std::env::temp_dir().join("paj-sniff-definitely-missing-file");
+    let missing = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("definitely-missing-file-xyz");
     assert!(!logparse::sniff_file(&missing).is_log);
 }

@@ -6,6 +6,7 @@
 //! * [`selection::resolve_me`] —— 按 guid / 昵称解析「我」
 
 pub mod aggregate;
+pub mod discover;
 pub mod logparse;
 pub mod model;
 pub mod pyval;

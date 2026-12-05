@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
+### Added
+
+- **`-d/--scan <目录>`**：批量扫描目录内所有日志并合并显示，实验组对比与
+  「我 vs 队均 / 敌均 / 全桌」都会在合并后的样本上计算
+- 可重复给多个 `--scan`，结果按 `map_guid` 去重、按日期排序
+- **`--depth <N>`**：控制递归层数（默认 2，范围 1–16）
+- **扫描摘要**表：扫描目录数、检查文件数、命中日志数、跳过的非日志/异常项明细
+- 跳过策略：目录不存在/无权限/读取失败/超限一律记录后继续，不中断
+- 扫描上限保护：最多 500 个日志、5 万个目录条目
+- 新增 `discover` 模块与 7 个测试（总计 31 个）
+
+### Changed
+
+- `--history` 成为 `--scan` 的别名，同样支持多目录与自定义深度
+- 目录扫描跳过 `.github`、`AppData`、`Windows`、`Program Files` 等噪声目录
+- 测试临时目录从系统 TEMP 改为 `target/test-tmp`，避免受限环境下 `PermissionDenied`
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
@@ -44,6 +63,7 @@
 - 回大厅的重连被误算进上一局（网络窗口收敛到「结束 +15s」）
 - 探测 ping 污染建链统计（只统计本局战斗服与中继目标）
 
-[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.5.0
 [0.4.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.4.0
 [0.3.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.3.0

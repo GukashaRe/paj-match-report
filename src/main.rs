@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use paj_match_report::{aggregate, logparse, report, selection};
+use paj_match_report::{aggregate, discover, logparse, report, selection};
 
 fn usage() -> String {
     r#"paj-match-report —— 平安京对局日志「敌我数据 + 网络档案 + 群体统计」提取器
@@ -20,7 +20,9 @@ fn usage() -> String {
 输入:
   -f, --file <路径>        指定日志（可重复；位置参数同义）
       --merge <f1> <f2>…   合并多个日志做群体分析（可只给 --merge，后面跟文件）
-  -H, --history <目录>     扫描目录下所有 .txt 日志，按时间排序做趋势分析
+  -d, --scan <目录>        批量扫描目录内所有日志并合并显示（可重复给多个目录）
+  -H, --history <目录>     同上（别名，语义偏「历史趋势」）
+      --depth <N>          目录扫描递归层数（默认 2，范围 1–16）
 
 分析对象:
       --me <昵称|guid>     「我」是谁；默认用日志里的本机玩家
@@ -79,27 +81,6 @@ fn find_default_log() -> Option<PathBuf> {
     best.map(|(p, _, _)| p)
 }
 
-/// 递归收集目录下的日志文件（最多 2 层）：**按内容识别，不看扩展名**。
-fn collect_logs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    const SKIP_DIRS: [&str; 5] = [".git", "target", "vendor", "node_modules", ".github"];
-
-    let rd = match fs::read_dir(dir) {
-        Ok(r) => r,
-        Err(_) => return,
-    };
-    for e in rd.flatten() {
-        let p = e.path();
-        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if p.is_dir() {
-            if depth > 1 && !SKIP_DIRS.contains(&name) {
-                collect_logs(&p, depth - 1, out);
-            }
-        } else if p.is_file() && logparse::sniff_file(&p).is_log {
-            out.push(p);
-        }
-    }
-}
-
 fn read_log(path: &Path) -> Result<String, String> {
     let raw = fs::read(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
     let s = String::from_utf8_lossy(&raw).to_string();
@@ -116,7 +97,8 @@ fn main() -> ExitCode {
     let mut want_me: Option<String> = None;
     let mut list_players = false;
     let mut brief = false;
-    let mut history: Option<PathBuf> = None;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut depth: usize = 2;
 
     let mut i = 0usize;
     while i < argv.len() {
@@ -147,11 +129,18 @@ fn main() -> ExitCode {
                     None => return fail("--file 需要一个路径", 2),
                 }
             }
-            "-H" | "--history" => {
+            "-H" | "--history" | "-d" | "--dir" | "--scan" => {
                 i += 1;
                 match argv.get(i) {
-                    Some(p) => history = Some(PathBuf::from(p)),
-                    None => return fail("--history 需要一个目录", 2),
+                    Some(p) => dirs.push(PathBuf::from(p)),
+                    None => return fail("--scan / --history 需要一个目录", 2),
+                }
+            }
+            "--depth" => {
+                i += 1;
+                match argv.get(i).and_then(|v| v.parse::<usize>().ok()) {
+                    Some(d) if (1..=16).contains(&d) => depth = d,
+                    _ => return fail("--depth 需要 1–16 之间的整数", 2),
                 }
             }
             "--merge" => {
@@ -172,15 +161,45 @@ fn main() -> ExitCode {
         i += 1;
     }
 
-    // ── 决定要读哪些文件 ──
-    if let Some(dir) = &history {
-        let mut found = Vec::new();
-        collect_logs(dir, 2, &mut found);
-        if found.is_empty() {
-            return fail(&format!("目录 {} 下没有 .txt 日志", dir.display()), 1);
+    // ── 目录批量扫描（扫不动的跳过，不中断）──
+    let mut scan_summary: Option<report::ScanSummary> = None;
+    if !dirs.is_empty() {
+        let opts = discover::ScanOptions {
+            depth,
+            ..Default::default()
+        };
+        let outcome = discover::scan_dirs(&dirs, &opts);
+        if outcome.files.is_empty() {
+            return fail(
+                &format!(
+                    "扫描了 {} 个目录，没找到任何日志（跳过 {} 个非日志文件、{} 个异常项）",
+                    outcome.dirs,
+                    outcome.not_log,
+                    outcome.skipped.len()
+                ),
+                1,
+            );
         }
-        found.sort();
-        files.extend(found);
+        eprintln!(
+            "扫描 {} 个目录：命中 {} 个日志，跳过 {} 个非日志文件、{} 个异常项",
+            outcome.dirs,
+            outcome.files.len(),
+            outcome.not_log,
+            outcome.skipped.len()
+        );
+        files.extend(outcome.files.iter().cloned());
+        scan_summary = Some(report::ScanSummary {
+            dirs: outcome.dirs,
+            depth,
+            files: outcome.files.len(),
+            visited: outcome.visited,
+            not_log: outcome.not_log,
+            skipped: outcome
+                .skipped
+                .iter()
+                .map(|s| format!("{}（{}）", s.path.display(), s.reason))
+                .collect(),
+        });
     }
     if files.is_empty() {
         match find_default_log() {
@@ -366,6 +385,7 @@ fn main() -> ExitCode {
         freezes,
         trends,
         brief,
+        scan: scan_summary,
     };
 
     let out = report::render_full(&matches, &conns, &problems, &meta, &extra, color);

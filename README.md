@@ -31,8 +31,11 @@ cargo build --release
 # 多文件合并（群体分析）
 .\target\release\paj-match-report.exe --merge a.txt b.txt c.txt --brief
 
-# 历史目录（自动扫描所有 .txt，按时间排序做趋势）
-.\target\release\paj-match-report.exe --history "D:\paj_log"
+# 批量扫描目录（扫不动的自动跳过），合并显示
+.\target\release\paj-match-report.exe --scan "D:\paj_log" --depth 3
+
+# 多个目录一起扫
+.\target\release\paj-match-report.exe --scan "D:\paj_log\2026-11" --scan "D:\paj_log\2026-12"
 
 # 换个人分析
 .\target\release\paj-match-report.exe --list-players
@@ -46,7 +49,9 @@ cargo build --release
 | `[日志文件...]` | 位置参数，可给多个（等价 `--merge`）；**文件名/扩展名任意** |
 | `-f, --file <路径>` | 指定单个日志，可重复；不看扩展名 |
 | `--merge <f1> <f2> …` | 合并多个日志；会自动按 `map_guid` 去重、按日期排序 |
-| `-H, --history <目录>` | 递归扫描目录（2 层），**按内容挑日志，不看扩展名** |
+| `-d, --scan <目录>` | **批量扫描目录内所有日志并合并显示**（可重复给多个目录） |
+| `-H, --history <目录>` | 同上（别名，语义偏「历史趋势」） |
+| `--depth <N>` | 目录扫描递归层数，默认 2，范围 1–16 |
 | `--me <昵称\|guid>` | 指定「我」；默认用日志里的本机玩家 |
 | `-l, --list-players` | 只列出出现过的玩家（guid / 昵称 / 出场局数） |
 | `-b, --brief` | 只输出汇总，不逐局打印 |
@@ -118,6 +123,43 @@ paj-match-report game_log_noext       # 无后缀
 paj-match-report --history .          # 只认内容，notes.txt 会被跳过
 ```
 
+## 批量扫描目录
+
+```powershell
+paj-match-report --scan D:\paj_log            # 默认递归 2 层
+paj-match-report --scan D:\a --scan D:\b --depth 4
+paj-match-report -d . --brief                  # 只看汇总
+```
+
+行为：
+
+- 对每个目录递归遍历，**只按内容判断是不是日志**（`.txt` / `.dat` / `.log` / 无后缀都行）；
+- 自动跳过 `.git` / `.github` / `target` / `vendor` / `node_modules` / `AppData` / `Windows` / `Program Files` 以及所有点开头目录；
+- **扫不动就跳过，不中断**：
+  | 情况 | 处理 |
+  |---|---|
+  | 目录不存在 / 无权限 | 记一条「异常跳过项」，继续扫下一个 |
+  | 子目录读取失败 | 同上 |
+  | 文件读取失败 | 同上 |
+  | 内容不像日志 | 只计数，不逐个刷屏 |
+  | 超过 500 个日志 / 5 万个条目 | 停止并记录上限原因 |
+- 命中多个目录里的同一个文件会**自动去重**（按 canonicalize 路径）；
+- 扫描完在报表顶部输出「扫描摘要」表 + stderr 一行简讯：
+
+```
+▍扫描摘要
+╭──────────────┬──────╮
+│ 扫描目录     │ 1 个 │
+│ 递归层数     │ 3 层 │
+│ 检查文件     │ 4 个 │
+│ 命中日志     │ 3 个 │
+│ 跳过：非日志 │ 1 个 │
+│ 跳过：异常   │ 0 个 │
+╰──────────────┴──────╯
+```
+
+- 一个日志都没扫到时，报错并说明跳过了多少，退出码 1。
+
 ## 关键口径
 
 - **网络窗口 = 结束 +15s**：`stuck_data`/`close_connection` 在结束后约 10s 上报，回大厅重连（95s 后）不会算进上一局。
@@ -137,13 +179,16 @@ src/
 ├── pyval.rs       Python 字面量解析器
 ├── logparse.rs    日志扫描（含日期探测、按文件来源标记）→ ScanResult
 ├── aggregate.rs   合并去重、S 组对比 + z 检验、冻结检测、趋势分桶、迷你图
+├── discover.rs    目录批量扫描（内容嗅探 + 跳过策略 + 去重）
 ├── selection.rs   「我」的解析与重标记
 ├── render.rs      tabled 构建 / CJK 宽度 / 渲染后上色
 ├── report.rs      所有表格渲染
 └── util.rs        格式化 / 均值 / 字段提取
 tests/
 ├── parse.rs       9 个解析与选择测试
-└── aggregate.rs   10 个群体统计测试
+├── aggregate.rs   10 个群体统计测试
+├── sniff.rs       5 个内容嗅探测试
+└── discover.rs    7 个目录扫描测试
 .github/workflows/
 ├── ci.yml         三平台 fmt / clippy / test / build
 └── release.yml    打 tag 后自动构建 5 个平台产物并发布 Release
@@ -165,6 +210,9 @@ scripts/
 | 文件名/扩展名任意 | 自动发现与 `--history` 只按内容嗅探（前 64KB），`.dat`/无后缀均可 |
 | 误把非日志交给 `-f` | 打一行提示后仍尝试解析，不会直接拒绝 |
 | 超大文件（>512MB） | 跳过并记入「解析告警」，不会 OOM |
+| `--scan` 目录不可读 / 不存在 | 记「异常跳过项」后继续扫其他目录，不中断 |
+| `--scan` 命中过多 | 500 个日志 / 5 万条目上限，触顶时记录原因并停止 |
+| 多个目录重复命中同一文件 | 按 canonicalize 路径去重 |
 | `--merge` 后跟选项 | 正确回退，不会吞掉 `--brief` 之类的参数 |
 | `--me` 找不到 / 有歧义 | 列候选，退出码 2 |
 | `--me` 只出现在部分局 | stderr 提示「N/M 局」，个人视角自动留空 |

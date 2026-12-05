@@ -1153,7 +1153,19 @@ pub struct Meta {
     pub merged_files: usize,
 }
 
-/// 附加分析块（群体对比 / 冻结 / 趋势），按需出现
+/// 目录批量扫描的摘要（只在 `--scan` / `--history` 模式下出现）
+#[derive(Debug, Clone, Default)]
+pub struct ScanSummary {
+    pub dirs: usize,
+    pub depth: usize,
+    pub files: usize,
+    pub visited: usize,
+    pub not_log: usize,
+    /// 需要提示的异常项（路径 + 原因）
+    pub skipped: Vec<String>,
+}
+
+/// 附加分析块（群体对比 / 冻结 / 趋势 / 扫描摘要），按需出现
 #[derive(Default)]
 pub struct Extra {
     pub s_comp: Option<SComp>,
@@ -1161,6 +1173,8 @@ pub struct Extra {
     pub trends: Vec<TrendPoint>,
     /// 只输出汇总，不输出每局明细
     pub brief: bool,
+    /// 目录扫描摘要
+    pub scan: Option<ScanSummary>,
 }
 
 /// 拼装完整报表
@@ -1201,6 +1215,12 @@ pub fn render_full(
         color,
     ));
     out.push('\n');
+
+    if let Some(sum) = &extra.scan {
+        out.push_str(&section("扫描摘要", color));
+        out.push_str(&render_scan_summary(sum, color));
+        out.push('\n');
+    }
 
     if !extra.brief {
         for m in matches {
@@ -1523,6 +1543,47 @@ pub fn render_trends(points: &[TrendPoint], color: bool) -> String {
             color,
         ));
         out.push('\n');
+    }
+    out
+}
+
+/// 扫描摘要表
+pub fn render_scan_summary(sum: &ScanSummary, color: bool) -> String {
+    let rows: Vec<Vec<String>> = vec![
+        vec!["扫描目录".into(), format!("{} 个", sum.dirs)],
+        vec!["递归层数".into(), format!("{} 层", sum.depth)],
+        vec!["检查文件".into(), format!("{} 个", sum.visited)],
+        vec!["命中日志".into(), format!("{} 个", sum.files)],
+        vec!["跳过：非日志".into(), format!("{} 个", sum.not_log)],
+        vec!["跳过：异常".into(), format!("{} 个", sum.skipped.len())],
+    ];
+
+    let t = build_table(
+        vec!["项目".into(), "数值".into()],
+        rows,
+        &[Align::Left, Align::Right],
+    );
+
+    let mut out = String::new();
+    out.push_str(&tint(t, color));
+    out.push('\n');
+
+    if !sum.skipped.is_empty() {
+        let shown = sum.skipped.len().min(10);
+        out.push_str(&paint("  异常跳过项：", Style::Warn, color));
+        out.push('\n');
+        for item in sum.skipped.iter().take(shown) {
+            out.push_str(&paint(&format!("    · {item}"), Style::Dim, color));
+            out.push('\n');
+        }
+        if sum.skipped.len() > shown {
+            out.push_str(&paint(
+                &format!("    … 其余 {} 条略", sum.skipped.len() - shown),
+                Style::Dim,
+                color,
+            ));
+            out.push('\n');
+        }
     }
     out
 }
