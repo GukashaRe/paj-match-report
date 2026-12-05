@@ -20,9 +20,15 @@ pub fn fmt_dur(secs: f64) -> String {
 pub fn fmt_num(v: Option<f64>) -> String {
     match v {
         None => "—".to_string(),
-        Some(n) if n == 0.0 => "—".to_string(),
-        Some(n) if n.fract().abs() < 1e-9 => format!("{}", n as i64),
-        Some(n) => format!("{:.1}", n),
+        Some(n) => {
+            if n == 0.0 {
+                "—".to_string()
+            } else if n.fract().abs() < 1e-9 {
+                format!("{}", n as i64)
+            } else {
+                format!("{:.1}", n)
+            }
+        }
     }
 }
 
@@ -73,7 +79,9 @@ pub fn num_after(s: &str, key: &str) -> Option<f64> {
 pub fn word_after(s: &str, key: &str, stops: &[char]) -> Option<String> {
     let i = s.find(key)? + key.len();
     let rest = s[i..].trim_start_matches([' ', '=']);
-    let end = rest.find(|c: char| stops.contains(&c)).unwrap_or(rest.len());
+    let end = rest
+        .find(|c: char| stops.contains(&c))
+        .unwrap_or(rest.len());
     let w = rest[..end].trim().to_string();
     if w.is_empty() {
         None
@@ -85,4 +93,3 @@ pub fn word_after(s: &str, key: &str, stops: &[char]) -> Option<String> {
 pub fn extract_after<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
     line.find(marker).map(|i| &line[i + marker.len()..])
 }
-

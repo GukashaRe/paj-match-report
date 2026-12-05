@@ -29,6 +29,7 @@ fn usage() -> String {
 输出:
   -b, --brief              只输出汇总，不逐局打印明细
       --no-color           关闭 ANSI 颜色（重定向到文件时建议开启）
+  -V, --version            显示版本号
   -h, --help               显示本帮助
 
 每局: 服务器档案 + 10 人明细（组队/实验组）+ 车队明细 + 敌我对比 + 个人定位
@@ -60,10 +61,10 @@ fn find_default_log() -> Option<PathBuf> {
         let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
         if let Ok(bytes) = fs::read(&p) {
             let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512 * 1024)]);
-            if head.contains("CombatGameStart") || head.contains("[SCRIPT]") {
-                if best.as_ref().map(|(_, l)| len > *l).unwrap_or(true) {
-                    best = Some((p, len));
-                }
+            if (head.contains("CombatGameStart") || head.contains("[SCRIPT]"))
+                && best.as_ref().map(|(_, l)| len > *l).unwrap_or(true)
+            {
+                best = Some((p, len));
             }
         }
     }
@@ -100,7 +101,9 @@ fn collect_logs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 fn read_log(path: &Path) -> Result<String, String> {
     let raw = fs::read(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
     let s = String::from_utf8_lossy(&raw).to_string();
-    Ok(s.strip_prefix('\u{feff}').map(|x| x.to_string()).unwrap_or(s))
+    Ok(s.strip_prefix('\u{feff}')
+        .map(|x| x.to_string())
+        .unwrap_or(s))
 }
 
 fn main() -> ExitCode {
@@ -119,6 +122,10 @@ fn main() -> ExitCode {
         match arg {
             "-h" | "--help" => {
                 println!("{}", usage());
+                return ExitCode::SUCCESS;
+            }
+            "-V" | "--version" => {
+                println!("paj-match-report {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
             "--no-color" => color = false,
@@ -176,7 +183,12 @@ fn main() -> ExitCode {
     if files.is_empty() {
         match find_default_log() {
             Some(p) => files.push(p),
-            None => return fail("当前目录下没找到可用日志，请用 --file / --merge / --history 指定", 1),
+            None => {
+                return fail(
+                    "当前目录下没找到可用日志，请用 --file / --merge / --history 指定",
+                    1,
+                )
+            }
         }
     }
 
@@ -220,7 +232,10 @@ fn main() -> ExitCode {
     let matches = aggregate::merge_matches(per_file);
 
     if matches.is_empty() {
-        return fail("所有日志里都没有找到 `CombatGameStart` 对局记录（是不是拿错文件了？）", 1);
+        return fail(
+            "所有日志里都没有找到 `CombatGameStart` 对局记录（是不是拿错文件了？）",
+            1,
+        );
     }
 
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;

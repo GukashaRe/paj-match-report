@@ -5,7 +5,12 @@ use paj_match_report::logparse;
 use paj_match_report::report;
 
 /// 造一局：我方 me(elo 可调) + b2，敌方 a1(1300) + a2(900) + 1 个人机
-fn make_match(map_guid: &str, date: &str, me_elo: f64, win: Option<bool>) -> paj_match_report::model::Match {
+fn make_match(
+    map_guid: &str,
+    date: &str,
+    me_elo: f64,
+    win: Option<bool>,
+) -> paj_match_report::model::Match {
     let line = format!(
         "[10:00:05.000] M [SCRIPT] INFO-[x][CombatGameStart]Recieve CombatGameStart, player:me, combat_info:{{'cid': 'cc1', 'mid': '1.1.1.1', 'server_name': 'cc1_combat_1', 'subid': 1, 'gate_ip': '1.1.1.1', 'gate_port': 1000, 'faction_players': [['a1', 'a2', 'bot1'], ['me', 'b2']], 'players_info': {{'a1': {{'name': '敌人甲', 'is_robot': False, 'rank_level': 20, 'rank_score': 1200, 'match_score': 1000, 'model_rank_elo': 1300, 'amended_score': 1200, 'group_guid': 'g9', 'fuli_exp_parm': {{'5v0': {{'is_supai': False}}}}}}, 'a2': {{'name': '敌人乙', 'is_robot': False, 'rank_level': 18, 'rank_score': 900, 'match_score': 800, 'model_rank_elo': 900, 'amended_score': 900, 'group_guid': 'g9', 'fuli_exp_parm': {{'5v0': {{'is_supai': True}}}}}}, 'bot1': {{'name': '人机丙', 'is_robot': True, 'group_guid': ''}}, 'me': {{'name': '我', 'is_robot': False, 'rank_level': 21, 'rank_score': 965, 'match_score': 956, 'model_rank_elo': {me_elo}, 'amended_score': 965, 'group_guid': 'gm', 'fuli_exp_parm': {{'5v0': {{'is_supai': True}}}}}}, 'b2': {{'name': '队友丁', 'is_robot': False, 'rank_level': 19, 'rank_score': 1100, 'match_score': 1000, 'model_rank_elo': 1200, 'amended_score': 1100, 'group_guid': 'gb'}}}}, 'map_guid': '{map_guid}', 'map_name': 'pvp_5v5_match_pre', 'match_id': 3}}"
     );

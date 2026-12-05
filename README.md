@@ -119,6 +119,11 @@ src/
 tests/
 ├── parse.rs       9 个解析与选择测试
 └── aggregate.rs   10 个群体统计测试
+.github/workflows/
+├── ci.yml         三平台 fmt / clippy / test / build
+└── release.yml    打 tag 后自动构建 5 个平台产物并发布 Release
+scripts/
+└── bump-version.ps1  按 SemVer 升级版本号
 ```
 
 `cargo test` 共 **19 个测试**，`cargo build --release --offline` 无警告。
@@ -150,6 +155,78 @@ tests/
 - 分组：真人局 1 胜 1 负（50%）、人机局 2 胜 0 负（100%）、合计 75%。
 - 第 4 局：我 1156 < 队均 1220 < 敌均 1307 <→ 全桌 1263，敌方最弱 1147（略低于我）。
 - 我方 4 局全部落在 `S` + `P3`；`L`（连败补偿组）我一次没进，队友里 7 人次。
+
+## 版本管理与发布
+
+### 版本号规范
+
+遵循 **[语义化版本 2.0.0](https://semver.org/lang/zh-CN/)**：`MAJOR.MINOR.PATCH[-pre][+build]`
+
+- **MAJOR**：不兼容的 CLI / API 变更（如参数改名、输出结构大改）
+- **MINOR**：向后兼容的新功能（新表、新参数）
+- **PATCH**：向后兼容的修复（解析 bug、措辞修正）
+
+### 唯一来源
+
+版本号只写在 **`Cargo.toml` 的 `[package] version`**，
+CI 会强校验 **git tag 与之一致**，不一致直接失败（防止「tag 打了但忘了改版本」）：
+
+```
+tag v0.4.0  ←→  Cargo.toml version = "0.4.0"
+```
+
+`paj-match-report --version` 打印的就是这个值。
+
+### 发布流程
+
+```powershell
+# 1) 升版本号（同时会在 CHANGELOG.md 顶部插入新小节）
+powershell -ExecutionPolicy Bypass -File scripts/bump-version.ps1 -Version 0.4.0
+
+# 2) 补完 CHANGELOG，检查改动
+git diff
+
+# 3) 提交 + 打 tag + 推送（--follow-tags 会把 tag 一起推）
+git add -A
+git commit -m "chore(release): v0.4.0"
+git tag -a v0.4.0 -m "v0.4.0"
+git push origin main --follow-tags
+```
+
+推送 tag 后 `.github/workflows/release.yml` 自动执行：
+
+1. `verify-version`：校验 tag 与 `Cargo.toml` 一致
+2. `build`：矩阵编译 5 个目标
+3. `release`：汇总产物 + `SHA256SUMS.txt`，用 GitHub 自动生成的 release notes 发布
+
+### 构建产物
+
+| 目标三元组 | 运行平台 | 包格式 |
+|---|---|---|
+| `x86_64-unknown-linux-gnu` | Linux x64（glibc） | `.tar.gz` |
+| `x86_64-unknown-linux-musl` | Linux x64（静态链接，任意发行版） | `.tar.gz` |
+| `x86_64-pc-windows-msvc` | Windows x64 | `.zip` |
+| `x86_64-apple-darwin` | macOS Intel | `.tar.gz` |
+| `aarch64-apple-darwin` | macOS Apple Silicon | `.tar.gz` |
+
+每个包内含二进制 + `README.md` + `LICENSE`；Release 附 `SHA256SUMS.txt` 校验和。
+
+### 编译缓存
+
+两个工作流都用 [`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) 缓存 `~/.cargo` 与 `target/`：
+
+| 工作流 | 缓存 key | 效果 |
+|---|---|---|
+| CI | `ci-<os>` | 同 OS 的下次运行复用增量产物 |
+| Release | `release-<target>` | 同一 target 的下次发布会跳过绝大部分重编译 |
+
+配置了 `cache-on-failure: true`，构建失败也能留下缓存供下次复用。
+由于依赖已 vendor 进仓库，`registry` 缓存意义不大，收益主要来自 `target/` 的增量编译。
+
+### 手动触发
+
+- 打 tag：自动构建 + 发布
+- Actions 页面手动 `Run workflow`（`workflow_dispatch`）：**只构建**，不发布 Release，用于验证某个分支能否编过
 
 ## 依赖与离线构建
 

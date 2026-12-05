@@ -15,7 +15,9 @@ fn sample_log() -> String {
     s.push_str(&combat_line("10:00:05.000", "me", 1100.0));
     s.push_str("\n[10:05:00.000] M [SCRIPT] INFO-[x][GameOverTask] start do func: GameOverTask_ClearWork\n");
     s.push_str("[10:05:02.000] M [SCRIPT] INFO-[sound_mgr.py:460][SetBackgroundMusicState][SoundMgr] Now music state is [scoreboard_victory]\n");
-    s.push_str("[10:00:06.000] M [SCRIPT] INFO-[KcpClient.py:20] - async_connect to 10.0.0.1:20001\n");
+    s.push_str(
+        "[10:00:06.000] M [SCRIPT] INFO-[KcpClient.py:20] - async_connect to 10.0.0.1:20001\n",
+    );
     s.push_str("[10:00:07.000] M [SCRIPT] INFO-[x] stuck_data: {'stuck_time': 5000, 'avg_rtt': 60, 'max_rtt': 90}\n");
     s
 }
@@ -90,10 +92,7 @@ fn can_switch_me_to_another_player() {
     let flagged: Vec<&Player> = m.enemies.iter().filter(|p| p.is_me).collect();
     assert_eq!(flagged.len(), 1);
     assert_eq!(flagged[0].name, "敌人甲");
-    assert!(
-        !m.allies.iter().any(|p| p.is_me),
-        "原来的自己应被取消标记"
-    );
+    assert!(!m.allies.iter().any(|p| p.is_me), "原来的自己应被取消标记");
 }
 
 #[test]
@@ -102,7 +101,10 @@ fn me_resolution_priority_and_errors() {
     // guid 精确
     assert_eq!(selection::resolve_me(&scan.matches, "b2").unwrap(), "b2");
     // 昵称精确
-    assert_eq!(selection::resolve_me(&scan.matches, "队友丁").unwrap(), "b2");
+    assert_eq!(
+        selection::resolve_me(&scan.matches, "队友丁").unwrap(),
+        "b2"
+    );
     // 昵称包含（唯一）
     assert_eq!(selection::resolve_me(&scan.matches, "队友").unwrap(), "b2");
     // 昵称包含但命中多个 → 应报错并给出候选
@@ -117,7 +119,9 @@ fn me_resolution_priority_and_errors() {
 #[test]
 fn empty_or_garbage_log_yields_no_matches() {
     assert!(logparse::scan_log("").matches.is_empty());
-    assert!(logparse::scan_log("随便写点什么\n[坏的时间戳] xxx").matches.is_empty());
+    assert!(logparse::scan_log("随便写点什么\n[坏的时间戳] xxx")
+        .matches
+        .is_empty());
 }
 
 #[test]

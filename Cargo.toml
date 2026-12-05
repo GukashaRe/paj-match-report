@@ -2,8 +2,15 @@
 name = "paj-match-report"
 version = "0.3.0"
 edition = "2021"
+rust-version = "1.70"
 description = "决战！平安京 对局日志：敌我阵容 + 网络档案 + 匹配画像提取"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/GukashaRe/paj-match-report"
+homepage = "https://github.com/GukashaRe/paj-match-report"
+authors = ["GukashaRe"]
+keywords = ["game", "log", "analysis", "cli", "table"]
+categories = ["command-line-utilities", "parsing"]
 
 [lib]
 name = "paj_match_report"
@@ -20,3 +27,5 @@ tabled = { version = "0.22", default-features = false, features = ["std"] }
 [profile.release]
 opt-level = 2
 strip = true
+lto = "thin"
+codegen-units = 1

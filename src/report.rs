@@ -16,10 +16,7 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
     short.push(("cid", m.cid.clone()));
     short.push(("实例名", m.server_name.clone()));
     short.push(("subid", m.subid.clone()));
-    short.push((
-        "地图",
-        format!("{}（match_id {}）", m.map_name, m.match_id),
-    ));
+    short.push(("地图", format!("{}（match_id {}）", m.map_name, m.match_id)));
     short.push((
         "阵营",
         format!(
@@ -35,7 +32,11 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
         format!(
             "{}（{}）",
             m.time,
-            if m.is_ai_game() { "人机局" } else { "真人局" }
+            if m.is_ai_game() {
+                "人机局"
+            } else {
+                "真人局"
+            }
         ),
     ));
     short.push((
@@ -84,11 +85,7 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
         if net.rtt_n == 0 {
             "—".to_string()
         } else {
-            format!(
-                "{:.0}/{:.0}ms",
-                net.rtt_sum / net.rtt_n as f64,
-                net.rtt_max
-            )
+            format!("{:.0}/{:.0}ms", net.rtt_sum / net.rtt_n as f64, net.rtt_max)
         },
     ));
     short.push((
@@ -153,7 +150,11 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
     };
     short.push((
         "双人车",
-        format!("我方 {} / 敌方 {}", fmt_squads(&ally_squads), fmt_squads(&enemy_squads)),
+        format!(
+            "我方 {} / 敌方 {}",
+            fmt_squads(&ally_squads),
+            fmt_squads(&enemy_squads)
+        ),
     ));
     short.push((
         "客户端",
@@ -211,10 +212,7 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
                 .join("　")
         },
     ));
-    long.push((
-        "角色 GUID",
-        m.my_guid.clone(),
-    ));
+    long.push(("角色 GUID", m.my_guid.clone()));
     long.push((
         "断连",
         if m.close_reasons.is_empty() {
@@ -249,7 +247,11 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
     let mut i = 0;
     while i < short.len() {
         let (k1, v1) = &short[i];
-        out.push_str(&paint(&format!("  {}", pad(k1, kw, Align::Left)), Style::Key, color));
+        out.push_str(&paint(
+            &format!("  {}", pad(k1, kw, Align::Left)),
+            Style::Key,
+            color,
+        ));
         out.push_str("  ");
         if i + 1 < short.len() {
             out.push_str(&paint(&pad(v1, vw, Align::Left), Style::Dim, color));
@@ -267,7 +269,11 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
         i += 2;
     }
     for (k, v) in long.iter() {
-        out.push_str(&paint(&format!("  {}", pad(k, kw, Align::Left)), Style::Key, color));
+        out.push_str(&paint(
+            &format!("  {}", pad(k, kw, Align::Left)),
+            Style::Key,
+            color,
+        ));
         out.push_str("  ");
         out.push_str(&paint(v, Style::Dim, color));
         out.push('\n');
@@ -363,7 +369,11 @@ pub fn render_match(m: &Match, color: bool) -> String {
                 idx.to_string(),
                 label.to_string(),
                 name,
-                if p.is_robot { "人机".into() } else { "真人".into() },
+                if p.is_robot {
+                    "人机".into()
+                } else {
+                    "真人".into()
+                },
                 squad_of(p),
                 p.exp_tags(),
                 fmt_num(p.rank_level),
@@ -417,7 +427,7 @@ pub fn render_match(m: &Match, color: bool) -> String {
     }
 
     // 敌我对比
-    let metrics: [(&str, fn(&Player) -> Option<f64>); 3] = [
+    let metrics: [PlayerMetric; 3] = [
         ("匹配分", |p| p.match_score),
         ("隐藏分", |p| p.model_rank_elo),
         ("段位分", |p| p.rank_score),
@@ -534,7 +544,11 @@ pub fn render_match(m: &Match, color: bool) -> String {
     // 个人定位：我 vs 我方均 / 敌方均 / 全桌均 / 敌方最弱
     if let Some(me) = m.allies.iter().find(|p| p.is_me) {
         let target = me.guid.clone();
-        out.push_str(&paint("▶ 个人定位（我 vs 队伍 / 敌方 / 全桌）", Style::Key, color));
+        out.push_str(&paint(
+            "▶ 个人定位（我 vs 队伍 / 敌方 / 全桌）",
+            Style::Key,
+            color,
+        ));
         out.push('\n');
         out.push_str(&render_position(m, &target, color));
         out.push('\n');
@@ -676,9 +690,7 @@ pub fn render_overview(matches: &[Match], color: bool) -> String {
         rows.push(vec![
             m.seq.to_string(),
             m.time.clone(),
-            m.duration_secs
-                .map(fmt_dur)
-                .unwrap_or_else(|| "—".into()),
+            m.duration_secs.map(fmt_dur).unwrap_or_else(|| "—".into()),
             match m.win {
                 Some(true) => "胜".into(),
                 Some(false) => "负".into(),
@@ -696,11 +708,7 @@ pub fn render_overview(matches: &[Match], color: bool) -> String {
                     .iter()
                     .filter_map(|p| p.elo())
                     .fold(f64::INFINITY, f64::min);
-                let mine = m
-                    .allies
-                    .iter()
-                    .find(|p| p.is_me)
-                    .and_then(|p| p.elo());
+                let mine = m.allies.iter().find(|p| p.is_me).and_then(|p| p.elo());
                 match (enemy_min.is_finite(), mine) {
                     (true, Some(mine)) => {
                         if mine >= enemy_min {
@@ -764,7 +772,7 @@ pub fn render_groups(matches: &[Match], color: bool) -> String {
         Some(a - e)
     };
 
-    let groups: [(&str, fn(&Match) -> bool); 3] = [
+    let groups: [MatchFilter; 3] = [
         ("真人局", |m| !m.is_ai_game()),
         ("人机局", |m| m.is_ai_game()),
         ("合计", |_| true),
@@ -793,11 +801,7 @@ pub fn render_groups(matches: &[Match], color: bool) -> String {
             .filter_map(|m| delta(m, |p| p.match_score))
             .collect();
         let stuck: f64 = set.iter().map(|m| m.net.count as f64).sum::<f64>() / set.len() as f64;
-        let dur: f64 = set
-            .iter()
-            .filter_map(|m| m.duration_secs)
-            .sum::<f64>()
-            / set.len() as f64;
+        let dur: f64 = set.iter().filter_map(|m| m.duration_secs).sum::<f64>() / set.len() as f64;
 
         rows.push(vec![
             label.to_string(),
@@ -903,13 +907,23 @@ pub fn render_exp_stats(matches: &[Match], color: bool) -> String {
             total.to_string(),
             ally.to_string(),
             enemy.to_string(),
-            if me > 0 { format!("{me} 局") } else { "—".into() },
+            if me > 0 {
+                format!("{me} 局")
+            } else {
+                "—".into()
+            },
         ]);
     }
 
     let player_total: usize = matches
         .iter()
-        .map(|m| m.allies.iter().chain(m.enemies.iter()).filter(|p| !p.is_robot).count())
+        .map(|m| {
+            m.allies
+                .iter()
+                .chain(m.enemies.iter())
+                .filter(|p| !p.is_robot)
+                .count()
+        })
         .sum();
 
     let t = build_table(
@@ -1023,7 +1037,7 @@ pub fn render_summary(matches: &[Match], color: bool) -> String {
         format!("{total_conns} 次（含重连）"),
     ]);
 
-    let pairs: [(&str, fn(&Player) -> Option<f64>); 3] = [
+    let pairs: [PlayerMetric; 3] = [
         ("匹配分", |p| p.match_score),
         ("隐藏分", |p| p.model_rank_elo),
         ("段位分", |p| p.rank_score),
@@ -1047,6 +1061,11 @@ pub fn render_summary(matches: &[Match], color: bool) -> String {
     );
     tint(t, color)
 }
+
+/// 指标选择器：(显示名, 从玩家取数值)
+type PlayerMetric = (&'static str, fn(&Player) -> Option<f64>);
+/// 局筛选器：(显示名, 判定函数)
+type MatchFilter = (&'static str, fn(&Match) -> bool);
 
 // ───────────────────────────── 车队明细 / 玩家列表 / 完整报表 ─────────────────────────────
 
@@ -1254,17 +1273,17 @@ pub fn render_full(
 }
 
 pub fn render_position(m: &Match, target: &str, color: bool) -> String {
-    let dims: [(&str, fn(&Player) -> Option<f64>); 3] = [
+    let dims: [PlayerMetric; 3] = [
         ("隐藏分", |p| p.model_rank_elo),
         ("匹配分", |p| p.match_score),
         ("段位分", |p| p.rank_score),
     ];
-    let pos: Vec<Position> = dims
-        .iter()
-        .map(|(_, f)| position(m, target, *f))
-        .collect();
+    let pos: Vec<Position> = dims.iter().map(|(_, f)| position(m, target, *f)).collect();
 
-    let val = |v: Option<f64>| v.map(|x| fmt_num_opt(Some(x))).unwrap_or_else(|| "—".into());
+    let val = |v: Option<f64>| {
+        v.map(|x| fmt_num_opt(Some(x)))
+            .unwrap_or_else(|| "—".into())
+    };
     let diff = |a: Option<f64>, b: Option<f64>| match (a, b) {
         (Some(a), Some(b)) => fmt_signed(a - b),
         _ => "—".to_string(),
@@ -1338,12 +1357,7 @@ pub fn render_s_comp(c: &SComp, color: bool) -> String {
     ]);
 
     let t = build_table(
-        vec![
-            "分组".into(),
-            "观测数".into(),
-            "胜场".into(),
-            "胜率".into(),
-        ],
+        vec!["分组".into(), "观测数".into(), "胜场".into(), "胜率".into()],
         rows,
         &[Align::Left, Align::Right, Align::Right, Align::Right],
     );
@@ -1354,15 +1368,9 @@ pub fn render_s_comp(c: &SComp, color: bool) -> String {
             c.s.n, c.non_s.n
         )
     } else if c.p < 0.05 {
-        format!(
-            "z={:.2}, p={:.3} → 差异显著（p<0.05）",
-            c.z, c.p
-        )
+        format!("z={:.2}, p={:.3} → 差异显著（p<0.05）", c.z, c.p)
     } else {
-        format!(
-            "z={:.2}, p={:.3} → 差异不显著（p≥0.05）",
-            c.z, c.p
-        )
+        format!("z={:.2}, p={:.3} → 差异不显著（p≥0.05）", c.z, c.p)
     };
 
     let mut out = String::new();
@@ -1453,7 +1461,9 @@ pub fn render_trends(points: &[TrendPoint], color: bool) -> String {
         rows.push(vec![
             p.label.clone(),
             format!("{} 局", p.games),
-            p.elo.map(|e| format!("{:.0}", e)).unwrap_or_else(|| "—".into()),
+            p.elo
+                .map(|e| format!("{:.0}", e))
+                .unwrap_or_else(|| "—".into()),
             p.human_rate
                 .map(|r| format!("{:.0}%", r * 100.0))
                 .unwrap_or_else(|| "—".into()),

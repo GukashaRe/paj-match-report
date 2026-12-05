@@ -163,8 +163,8 @@ impl<'a> Parser<'a> {
                 if self.i + valid_len > self.s.len() {
                     return Err("UTF-8 截断".to_string());
                 }
-                let chunk =
-                    std::str::from_utf8(&rest[..valid_len]).map_err(|_| "UTF-8 非法".to_string())?;
+                let chunk = std::str::from_utf8(&rest[..valid_len])
+                    .map_err(|_| "UTF-8 非法".to_string())?;
                 out.push_str(chunk);
                 self.i += valid_len;
             }
@@ -274,8 +274,6 @@ pub fn utf8_char_len(first: u8) -> usize {
         1
     }
 }
-
-
 
 /// 便捷入口：解析日志里的一整段 Python 字面量。
 pub fn parse_literal(text: &str) -> Result<Val, String> {

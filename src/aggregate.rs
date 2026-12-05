@@ -19,7 +19,7 @@ pub fn merge_matches(sources: Vec<Vec<Match>>) -> Vec<Match> {
             } else {
                 format!("{}-{}-{}", m.cid, m.match_id, m.time)
             };
-            if seen.iter().any(|k| *k == key) {
+            if seen.contains(&key) {
                 continue;
             }
             seen.push(key);
@@ -28,9 +28,11 @@ pub fn merge_matches(sources: Vec<Vec<Match>>) -> Vec<Match> {
     }
 
     out.sort_by(|a, b| {
-        a.date
-            .cmp(&b.date)
-            .then_with(|| a.secs.partial_cmp(&b.secs).unwrap_or(std::cmp::Ordering::Equal))
+        a.date.cmp(&b.date).then_with(|| {
+            a.secs
+                .partial_cmp(&b.secs)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
     });
     for (i, m) in out.iter_mut().enumerate() {
         m.seq = i + 1;
@@ -155,10 +157,13 @@ pub struct FreezeSpan {
     pub games: usize,
 }
 
+/// 一局观测：(局下标, 对局, 隐藏分, 段位, 是否获胜)
+type Observation<'a> = (usize, &'a Match, Option<f64>, Option<f64>, bool);
+
 /// 找出某人隐藏分「连续不变」的所有区间（长度 ≥ min_len），按长度降序。
 pub fn detect_freezes(matches: &[Match], target: &str, min_len: usize) -> Vec<FreezeSpan> {
     // 抽取该玩家按时间顺序的观测
-    let mut series: Vec<(usize, &Match, Option<f64>, Option<f64>, bool)> = Vec::new();
+    let mut series: Vec<Observation> = Vec::new();
     for (i, m) in matches.iter().enumerate() {
         let me = m
             .allies
@@ -181,7 +186,12 @@ pub fn detect_freezes(matches: &[Match], target: &str, min_len: usize) -> Vec<Fr
             }
         };
         let mut end = start + 1;
-        while end < series.len() && series[end].2.map(|e| (e - elo).abs() < 1e-9).unwrap_or(false) {
+        while end < series.len()
+            && series[end]
+                .2
+                .map(|e| (e - elo).abs() < 1e-9)
+                .unwrap_or(false)
+        {
             end += 1;
         }
         let len = end - start;
@@ -244,19 +254,30 @@ pub fn trends(matches: &[Match], target: &str) -> Vec<TrendPoint> {
         let mut v: Vec<(String, Vec<&Match>)> = Vec::new();
         for d in days {
             let list: Vec<&Match> = matches.iter().filter(|m| m.date == d).collect();
-            let label = if d.is_empty() { "未知日期".to_string() } else { d };
+            let label = if d.is_empty() {
+                "未知日期".to_string()
+            } else {
+                d
+            };
             v.push((label, list));
         }
         v
     } else {
-        let size = if matches.len() <= 8 { matches.len().max(1) } else { 8 };
+        let size = if matches.len() <= 8 {
+            matches.len().max(1)
+        } else {
+            8
+        };
         matches
             .chunks(size)
             .enumerate()
             .map(|(i, chunk)| {
                 let from = i * size + 1;
                 let to = from + chunk.len() - 1;
-                (format!("第 {from}–{to} 局"), chunk.iter().collect::<Vec<_>>())
+                (
+                    format!("第 {from}–{to} 局"),
+                    chunk.iter().collect::<Vec<_>>(),
+                )
             })
             .collect()
     };
@@ -267,7 +288,10 @@ pub fn trends(matches: &[Match], target: &str) -> Vec<TrendPoint> {
             let games = list.len();
             let wins = list.iter().filter(|m| m.win == Some(true)).count();
             let known = list.iter().filter(|m| m.win.is_some()).count();
-            let human: Vec<&&Match> = list.iter().filter(|m| !m.is_ai_game() && m.win.is_some()).collect();
+            let human: Vec<&&Match> = list
+                .iter()
+                .filter(|m| !m.is_ai_game() && m.win.is_some())
+                .collect();
             let human_wins = human.iter().filter(|m| m.win == Some(true)).count();
             let ai = list.iter().filter(|m| m.is_ai_game()).count();
             let elo = list.iter().find_map(|m| {
@@ -351,7 +375,7 @@ pub fn position(m: &Match, target: &str, f: fn(&Player) -> Option<f64>) -> Posit
     let enemy_min = m
         .enemies
         .iter()
-        .filter_map(|p| f(p))
+        .filter_map(f)
         .filter(|v| *v > 0.0)
         .fold(f64::INFINITY, f64::min);
     Position {
@@ -359,6 +383,10 @@ pub fn position(m: &Match, target: &str, f: fn(&Player) -> Option<f64>) -> Posit
         team,
         enemy,
         table,
-        enemy_min: if enemy_min.is_finite() { Some(enemy_min) } else { None },
+        enemy_min: if enemy_min.is_finite() {
+            Some(enemy_min)
+        } else {
+            None
+        },
     }
 }

@@ -2,8 +2,8 @@
 
 use tabled::builder::Builder;
 use tabled::settings::object::Columns;
-use tabled::settings::{Alignment, Modify, Padding};
 use tabled::settings::Style as TableStyle;
+use tabled::settings::{Alignment, Modify, Padding};
 
 // ───────────────────────────── 颜色 / 样式 ─────────────────────────────
 
@@ -101,7 +101,6 @@ pub fn pad(s: &str, width: usize, align: Align) -> String {
 
 // ───────────────────────────── 表格构建（tabled） ─────────────────────────────
 
-
 const C_ALLY: &str = "\x1b[1;38;5;42m";
 const C_ENEMY: &str = "\x1b[1;38;5;203m";
 const C_AI: &str = "\x1b[38;5;179m";
@@ -146,7 +145,11 @@ pub fn paint_seg(seg: &str, row_tone: Option<&str>) -> String {
 
     let delta = if body.len() > 1
         && (body.starts_with('+') || body.starts_with('-'))
-        && body.chars().nth(1).map(|c| c.is_ascii_digit()).unwrap_or(false)
+        && body
+            .chars()
+            .nth(1)
+            .map(|c| c.is_ascii_digit())
+            .unwrap_or(false)
     {
         Some(if body.starts_with('+') { C_GOOD } else { C_BAD })
     } else {
@@ -204,7 +207,11 @@ pub fn banner(title: &str, subtitle: &str, color: bool) -> String {
         .max(disp_width(title) + 4)
         .max(disp_width(subtitle) + 4);
     let mut out = String::new();
-    out.push_str(&paint(&format!("╔{}╗", "═".repeat(width)), Style::Rule, color));
+    out.push_str(&paint(
+        &format!("╔{}╗", "═".repeat(width)),
+        Style::Rule,
+        color,
+    ));
     out.push('\n');
     out.push_str(&paint("║", Style::Rule, color));
     out.push_str(&paint(
@@ -224,7 +231,11 @@ pub fn banner(title: &str, subtitle: &str, color: bool) -> String {
         out.push_str(&paint("║", Style::Rule, color));
         out.push('\n');
     }
-    out.push_str(&paint(&format!("╚{}╝", "═".repeat(width)), Style::Rule, color));
+    out.push_str(&paint(
+        &format!("╚{}╝", "═".repeat(width)),
+        Style::Rule,
+        color,
+    ));
     out.push('\n');
     out
 }
@@ -232,4 +243,3 @@ pub fn banner(title: &str, subtitle: &str, color: bool) -> String {
 pub fn section(title: &str, color: bool) -> String {
     format!("{}\n", paint(&format!("▍{title}"), Style::Header, color))
 }
-

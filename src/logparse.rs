@@ -8,6 +8,9 @@ use crate::util::*;
 
 // ───────────────────────────── 日志解析 ─────────────────────────────
 
+/// 一局结束时的行为埋点：(记录, 信号数, 快捷语 id→次数)
+type Monitor = (Rec, Option<i64>, Vec<(String, i64)>);
+
 pub struct RawCombat {
     pub time: String,
     pub secs: f64,
@@ -81,7 +84,9 @@ pub fn build_players(val: &Val, my_guid: &str) -> (Vec<Vec<String>>, Vec<Player>
                 model_rank_elo: info.num_or("model_rank_elo"),
                 amended_score: info.num_or("amended_score"),
                 group_guid: info.str_or("group_guid", ""),
-                is_supai: five.and_then(|v| v.get("is_supai")).and_then(|v| v.as_bool()),
+                is_supai: five
+                    .and_then(|v| v.get("is_supai"))
+                    .and_then(|v| v.as_bool()),
                 fixed_ai_faction: five
                     .and_then(|v| v.get("fixed_ai_faction"))
                     .and_then(|v| v.as_num())
@@ -136,7 +141,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
     let mut load_starts: Vec<Rec> = Vec::new();
     let mut load_finishes: Vec<Rec> = Vec::new();
     let mut surrogate_rounds: Vec<Rec> = Vec::new();
-    let mut monitors: Vec<(Rec, Option<i64>, Vec<(String, i64)>)> = Vec::new();
+    let mut monitors: Vec<Monitor> = Vec::new();
     let mut this_faction: Vec<(Rec, i64)> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut use_kcp = false;
@@ -439,10 +444,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
             }
         }
 
-        let end_secs = combats
-            .get(i + 1)
-            .map(|n| n.secs)
-            .unwrap_or(f64::INFINITY);
+        let end_secs = combats.get(i + 1).map(|n| n.secs).unwrap_or(f64::INFINITY);
 
         matches.push(Match {
             seq: matches.len() + 1,
@@ -538,7 +540,10 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
         // 加载耗时
         let ls = load_starts.iter().find(|r| in_window(r.secs));
         if let Some(ls) = ls {
-            if let Some(lf) = load_finishes.iter().find(|r| r.secs >= ls.secs && r.secs < end) {
+            if let Some(lf) = load_finishes
+                .iter()
+                .find(|r| r.secs >= ls.secs && r.secs < end)
+            {
                 matches[mi].load_secs = Some(lf.secs - ls.secs);
             }
         }
@@ -563,8 +568,8 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
             };
             if let Some((_, id)) = picks
                 .iter()
-                .filter(|(r, _)| r.secs > lower && r.secs <= start && start - r.secs < 1800.0)
-                .last()
+                .rev()
+                .find(|(r, _)| r.secs > lower && r.secs <= start && start - r.secs < 1800.0)
             {
                 matches[mi].hero_id = Some(id.clone());
             }
@@ -592,9 +597,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
         matches[mi].connects = conns
             .iter()
             .filter(|c| {
-                c.secs >= start - 2.0
-                    && c.secs <= start + 300.0
-                    && valid_addrs.iter().any(|a| *a == c.to)
+                c.secs >= start - 2.0 && c.secs <= start + 300.0 && valid_addrs.contains(&c.to)
             })
             .cloned()
             .collect();
@@ -602,9 +605,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
         // 重连：目标必须是本局的战斗服或中继
         matches[mi].reconnect_targets = reconnect_reqs
             .iter()
-            .filter(|c| {
-                in_net(c.secs) && valid_addrs.iter().any(|a| *a == c.to)
-            })
+            .filter(|c| in_net(c.secs) && valid_addrs.contains(&c.to))
             .cloned()
             .collect();
 
@@ -614,7 +615,9 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
                 if reason == "DoDisconnect" {
                     matches[mi].close_normal += 1;
                 } else {
-                    matches[mi].close_reasons.push(format!("{reason}@{}", r.time));
+                    matches[mi]
+                        .close_reasons
+                        .push(format!("{reason}@{}", r.time));
                 }
             }
         }
@@ -651,7 +654,10 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
         }
 
         // 投降轮次
-        matches[mi].surrender_rounds = surrogate_rounds.iter().filter(|r| in_window(r.secs)).count();
+        matches[mi].surrender_rounds = surrogate_rounds
+            .iter()
+            .filter(|r| in_window(r.secs))
+            .count();
     }
 
     ScanResult {
