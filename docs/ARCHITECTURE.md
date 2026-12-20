@@ -36,11 +36,11 @@ cargo clippy --all-targets --offline -- -D warnings
 
 | 路径 | 职责 | 入口 |
 |---|---|---|
-| `src/main.rs` | CLI 流程：参数循环 → 收集文件 → 解析/合并 → 渲染 | `main()` |
+| `src/main.rs` | CLI 流程：参数循环 → 收集文件 → 解析（多文件并行）→ 合并 → 渲染 | `main()` / `parse_all_files()` |
 | `src/cli.rs` | 帮助文本、错误退出、默认日志发现、读文件 | `usage()` / `find_default_log()` / `read_log()` |
 | `src/discover.rs` | `--scan` 目录递归扫描（内容嗅探、跳过策略、去重、上限） | `scan_dirs()` |
 | `src/logparse/mod.rs` | 日志解析模块门面 + `ScanResult` | `scan_log()` |
-| `src/logparse/scan.rs` | 逐行扫描日志、识别事件、按时间窗口关联到局 | `scan_text()` |
+| `src/logparse/scan.rs` | 逐行扫描日志、识别事件、按时间窗口关联到局；支持分块并行 | `scan_text()` / `scan_text_parallel()` |
 | `src/logparse/sniff.rs` | 内容嗅探（不看扩展名） | `sniff_file()` / `looks_like_game_log()` |
 | `src/pyval.rs` | Python 字面量解析器（日志里是 `{'k': 'v'}` 不是 JSON） | `parse_literal()` |
 | `src/model.rs` | 核心数据结构：`Player` / `Match` / `Conn` / `NetStat` / `FpsStat` | — |
@@ -98,6 +98,29 @@ cargo clippy --all-targets --offline -- -D warnings
 | `OnInputConfirmed input_length=N` | `type_msgs` / `type_chars` | 只统计 N>0（N=0 是失焦提交） |
 
 日期探测：`scan_text()` 开头用 `detect_date()` 找日志里第一个 `YYYY-MM-DD`，写入每局 `date` 与每条 `Conn.date`（跨文件排序与归属判定用）。
+
+## 并行解析
+
+解析的瓶颈是逐行 `line.contains` 扫描，两处用多线程：
+
+1. **文件级并行**（`main.rs::parse_all_files`）——当输入有多个文件（`--merge` / `--scan` / `--history`）：
+   - `workers = min(available_parallelism, 文件数, 16)` 个线程用 `AtomicUsize` 动态领取下一个文件索引；
+   - 每个线程独立 `parse_one_file()`（读文件 → 嗅探 → `scan_text`），结果写进 `Vec<Mutex<Option<ParsedFile>>>` 对应槽位；
+   - 主线程按文件原始顺序把结果汇总（`per_file`、`conns`、`problems`），所以输出顺序/内容与串行版一致；
+   - 某个文件读失败 / 空文件 / 超 512MB 的处理与串行版相同（`fatal` / `skipped` 标记）。
+2. **文件内分块并行**（`logparse/scan.rs::scan_text_parallel`）——只在整个进程只解析 1 个文件、且文件 ≥512KB 时启用（避免与文件级并行嵌套造成线程过度订阅）：
+   - 扫描拆成两步：`collect_events(文本块)` 只收集事件 → `finish_scan(collected, date, source)` 再组装对局、按窗口关联；
+   - `split_line_chunks()` 按 `目标偏移 → 下一个换行` 把文本切成整行块（不会切到 UTF-8 字符中间）；
+   - 每块 `collect_events(块, &date)` 在线程里跑，`Collected::merge()` 按块顺序 `extend` 各 Vec 并合并标量标记（`use_kcp` 取或；`local_ip` / `network` 取最先非空的块）→ 之后走同一个 `finish_scan`；
+   - `date` 由整份文本先 `detect_date()` 算一次传进每块，保证各块 `Conn.date` 一致；
+   - 某块线程 panic 时退回单线程重扫，不会悄悄丢数据。
+3. **线程数**：用 `std::thread`（零新增依赖），无需改 `Cargo.toml`。小文件 / 单核时自动退化单线程。
+
+回归保护：`tests/aggregate.rs::parallel_scan_matches_sequential` 构造 >512KB 日志，
+断言 `scan_text_parallel` 与 `scan_text` 的 `matches`（Debug 全字段）、`conns`、`problems` 完全一致，且跨块不丢事件。
+
+实测（本机 12 核）：8 个 3.44MB 日志（27.5MB / 212k 行）解析 174ms → 50ms（约 3.5×），
+墙钟 189ms → 61ms；单文件 3.44MB 16ms → 10ms。输出 diff 仅耗时数字与 banner 宽度不同。
 
 ## 统计口径（改之前先确认）
 

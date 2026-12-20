@@ -179,7 +179,7 @@ paj-match-report -d . --brief                  # 只看汇总
 
 ```
 src/
-├── main.rs              CLI 流程：参数循环 → 收集文件 → 解析/合并 → 渲染
+├── main.rs              CLI 流程 + 解析编排（多文件并行 parse_all_files、单文件内部并行）
 ├── cli.rs               帮助文本、错误退出、默认日志发现、读文件
 ├── lib.rs               库入口 + 数据流/模块地图（新接手先看这里）
 ├── model.rs             Player / Match / Conn / NetStat / FpsStat
@@ -190,7 +190,7 @@ src/
 ├── render.rs            tabled 表格构建 / CJK 宽度 / 渲染后上色
 ├── logparse/
 │   ├── mod.rs           ScanResult + scan_log（门面）
-│   ├── scan.rs          逐行扫描、事件识别、按时间窗口关联到局
+│   ├── scan.rs          逐行扫描、事件识别、按时间窗口关联到局（含分块并行 scan_text_parallel）
 │   └── sniff.rs         内容嗅探（不看扩展名）
 ├── aggregate/
 │   ├── mod.rs           合并去重 merge_matches / me_in
@@ -224,7 +224,8 @@ scripts/
 └── bump-version.ps1  按 SemVer 升级版本号
 ```
 
-`cargo test` 共 **36 个测试**，`cargo build --release --offline` 无警告。
+`cargo test` 共 **37 个测试**，`cargo build --release --offline` 无警告。
+解析是多线程的：多文件按文件并行（`--merge` / `--scan` 时每个文件一个任务），单文件 ≥512KB 时按行分块并行；合并顺序固定，输出与串行版本一致。
 `.gitignore` 只忽略 `target/`（`vendor/` 必须提交才能离线构建）。
 想改代码/加功能前，先读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 

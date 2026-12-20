@@ -9,7 +9,7 @@
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -18,6 +18,130 @@ use paj_match_report::{aggregate, discover, logparse, report, selection};
 mod cli;
 
 use cli::{fail, find_default_log, read_log, usage};
+
+/// 单个日志文件的解析产物。
+#[derive(Default)]
+struct ParsedFile {
+    matches: Vec<paj_match_report::model::Match>,
+    conns: Vec<paj_match_report::model::Conn>,
+    problems: Vec<String>,
+    lines: usize,
+    bytes: usize,
+    /// 读文件失败（致命，调用方直接退出）
+    fatal: Option<String>,
+    /// 空文件 / 超过上限：计入告警但不占一个「文件」名额
+    skipped: bool,
+}
+
+/// 并行解析所有日志文件，结果按 `files` 的原始顺序返回（保证输出确定）。
+fn parse_all_files(files: &[PathBuf]) -> Vec<ParsedFile> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    let n = files.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    if n == 1 {
+        // 单文件：内部按行分块并行（大文件时自动启用）
+        return vec![parse_one_file(&files[0], true)];
+    }
+
+    let cores = std::thread::available_parallelism()
+        .map(|v| v.get())
+        .unwrap_or(1);
+    let workers = cores.min(n).clamp(1, 16);
+    let next = AtomicUsize::new(0);
+    let slots: Vec<Mutex<Option<ParsedFile>>> = (0..n).map(|_| Mutex::new(None)).collect();
+
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let next = &next;
+            let slots = &slots;
+            scope.spawn(move || loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= n {
+                    break;
+                }
+                let r = parse_one_file(&files[i], false);
+                *slots[i].lock().unwrap() = Some(r);
+            });
+        }
+    });
+
+    slots
+        .into_iter()
+        .map(|m| m.into_inner().unwrap().unwrap_or_default())
+        .collect()
+}
+
+/// 解析单个文件。`allow_inner_parallel` 只给「整个进程只解析这一个文件」时用，
+/// 避免多文件并行时再嵌套线程造成过度订阅。
+fn parse_one_file(path: &Path, allow_inner_parallel: bool) -> ParsedFile {
+    // 超过 512MB 的「日志」基本不是本工具的目标文件，直接拒绝，避免把内存吃满
+    const MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+    let mut out = ParsedFile::default();
+    if let Ok(meta) = fs::metadata(path) {
+        if meta.len() > MAX_BYTES {
+            out.problems.push(format!(
+                "{} 有 {:.1} GB，超过 512MB 上限，已跳过",
+                path.display(),
+                meta.len() as f64 / 1024.0 / 1024.0 / 1024.0
+            ));
+            out.skipped = true;
+            return out;
+        }
+    }
+
+    let text = match read_log(path) {
+        Ok(t) => t,
+        Err(e) => {
+            out.fatal = Some(e);
+            return out;
+        }
+    };
+    if text.trim().is_empty() {
+        out.problems
+            .push(format!("{} 是空文件，已跳过", path.display()));
+        out.skipped = true;
+        return out;
+    }
+
+    // 内容嗅探：不依赖扩展名；不像日志也给个提示，但不阻止解析（格式可能变过）
+    let head = text
+        .get(..logparse::SNIFF_BYTES.min(text.len()))
+        .unwrap_or(&text);
+    if !logparse::sniff_text(head).is_log {
+        eprintln!(
+            "提示：{} 的内容不太像平安京客户端日志，仍会尝试解析。",
+            path.display()
+        );
+    }
+    out.lines = text.lines().count();
+    out.bytes = text.len();
+
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("log.txt")
+        .to_string();
+    // 单文件 >= 512KB 才值得分块并行；小文件走单线程
+    let mut scan = if allow_inner_parallel && text.len() >= 512 * 1024 {
+        logparse::scan_text_parallel(&text, &name)
+    } else {
+        logparse::scan_text(&text, &name)
+    };
+    if scan.matches.is_empty() {
+        out.problems.push(format!("{name} 里没有对局记录，已跳过"));
+    }
+    for p in scan.problems.drain(..) {
+        out.problems.push(format!("{name}: {p}"));
+    }
+    out.conns = scan.conns;
+    out.matches = scan.matches;
+    out
+}
 
 fn main() -> ExitCode {
     // 先收集成 Vec，便于 --merge 吃掉多个文件后继续解析剩余选项
@@ -143,7 +267,11 @@ fn main() -> ExitCode {
         }
     }
 
-    // ── 逐个解析 ──
+    // ── 解析全部日志 ──
+    // 瓶颈是逐行扫描的 CPU 工作，按情况并行：
+    //   * 多个文件 → 文件级并行（动态领取任务，避免大文件拖长尾）；每个文件内部顺序扫描
+    //   * 单个文件且足够大 → 文件内部按行分块并行（logparse::scan_text_parallel）
+    //   * 结果按文件原始顺序汇总，因此输出与串行版本完全一致
     let started = Instant::now();
     let mut total_lines = 0usize;
     let mut total_bytes = 0usize;
@@ -151,58 +279,20 @@ fn main() -> ExitCode {
     let mut conns = Vec::new();
     let mut problems: Vec<String> = Vec::new();
 
-    // 超过 512MB 的「日志」基本不是本工具的目标文件，直接拒绝，避免把内存吃满
-    const MAX_BYTES: u64 = 512 * 1024 * 1024;
-
-    for path in &files {
-        if let Ok(meta) = fs::metadata(path) {
-            if meta.len() > MAX_BYTES {
-                problems.push(format!(
-                    "{} 有 {:.1} GB，超过 512MB 上限，已跳过",
-                    path.display(),
-                    meta.len() as f64 / 1024.0 / 1024.0 / 1024.0
-                ));
-                continue;
-            }
+    let parsed = parse_all_files(&files);
+    for p in parsed {
+        if let Some(e) = p.fatal {
+            return fail(&e, 1);
         }
-
-        let text = match read_log(path) {
-            Ok(t) => t,
-            Err(e) => return fail(&e, 1),
-        };
-        if text.trim().is_empty() {
-            problems.push(format!("{} 是空文件，已跳过", path.display()));
+        if p.skipped {
+            problems.extend(p.problems);
             continue;
         }
-
-        // 内容嗅探：不依赖扩展名；不像日志也给个提示，但不阻止解析（格式可能变过）
-        let head = text
-            .get(..logparse::SNIFF_BYTES.min(text.len()))
-            .unwrap_or(&text);
-        let sn = logparse::sniff_text(head);
-        if !sn.is_log {
-            eprintln!(
-                "提示：{} 的内容不太像平安京客户端日志，仍会尝试解析。",
-                path.display()
-            );
-        }
-        total_lines += text.lines().count();
-        total_bytes += text.len();
-
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("log.txt")
-            .to_string();
-        let mut scan = logparse::scan_text(&text, &name);
-        if scan.matches.is_empty() {
-            problems.push(format!("{name} 里没有对局记录，已跳过"));
-        }
-        for p in scan.problems.drain(..) {
-            problems.push(format!("{name}: {p}"));
-        }
-        conns.extend(scan.conns);
-        per_file.push(scan.matches);
+        total_lines += p.lines;
+        total_bytes += p.bytes;
+        problems.extend(p.problems);
+        conns.extend(p.conns);
+        per_file.push(p.matches);
     }
 
     let file_count = per_file.len();

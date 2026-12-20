@@ -272,3 +272,47 @@ fn match_wait_typing_and_surrender() {
     assert_eq!(m.type_chars, 12);
     assert_eq!(m.surrender_max_votes, Some(3));
 }
+
+#[test]
+fn parallel_scan_matches_sequential() {
+    // 拼一个 > 512KB 的日志（足够触发分块并行），验证两条路径结果逐字节一致
+    let mut text = String::from("2026-12-04 10:00:00 fake header\n");
+    for i in 0..360u32 {
+        let guid = format!("{:024x}", i + 1);
+        let sec = i * 2;
+        let t = format!("10:{:02}:{:02}.000", sec / 60, sec % 60);
+        let t2 = format!("10:{:02}:{:02}.000", (sec + 1) / 60, (sec + 1) % 60);
+        text.push_str(&format!(
+            "[{t}] M [SCRIPT] INFO-[x][PlayerEvent][EventOnPlayerStartMatchStart]\n"
+        ));
+        text.push_str(&format!(
+            "[{t}] M [SCRIPT] INFO-[mb\\components\\player_match_logic.py:795][MatchSuccess][Match] MatchSuccess, map_guid:{guid}, start_tick:1\n"
+        ));
+        text.push_str(&match_line(&guid, 1156.0).replacen("[10:00:05.000]", &format!("[{t}]"), 1));
+        text.push('\n');
+        text.push_str(&format!(
+            "[{t2}] M [SCRIPT] INFO-[x][OnInputConfirmed] script_callback name=OnInputConfirmed input_length=7\n"
+        ));
+    }
+    assert!(
+        text.len() > 512 * 1024,
+        "测试文本只有 {} 字节，不足以触发并行",
+        text.len()
+    );
+
+    let seq = logparse::scan_text(&text, "t.txt");
+    let par = logparse::scan_text_parallel(&text, "t.txt");
+
+    assert_eq!(seq.matches.len(), 360);
+    assert_eq!(seq.matches.len(), par.matches.len());
+    assert_eq!(seq.conns.len(), par.conns.len());
+    assert_eq!(seq.problems, par.problems);
+    assert_eq!(format!("{:?}", seq.matches), format!("{:?}", par.matches));
+
+    // 跨块边界也不能丢事件：每局的打字发言、匹配等待都应一致
+    assert!(par
+        .matches
+        .iter()
+        .all(|m| m.type_msgs == 1 && m.type_chars == 7));
+    assert!(par.matches.iter().all(|m| m.match_wait_secs == Some(0.0)));
+}

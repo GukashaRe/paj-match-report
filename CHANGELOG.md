@@ -5,15 +5,21 @@
 
 ## [Unreleased]
 
+### Performance
+
+- 并行解析：
+  - 多文件（`--merge` / `--scan` / `--history`）按文件并行：动态领取任务，最多 `min(CPU 核数, 文件数, 16)` 个线程，结果按原文件顺序汇总
+  - 单文件 ≥512KB 时按行分块并行收集事件（`logparse::scan_text_parallel`），按块顺序合并，结果与单线程完全一致
+  - 实测 8×3.44MB 日志：解析 174ms → 50ms（约 3.5×），报表除耗时数字外逐字节一致
+- 新增 1 个并行/串行结果一致性测试（总计 37 个）
+
 ### Changed
 
-- 重构：
-eport.rs 拆为 
-eport/{mod,card,network,summary,insights}.rs
-- 重构：ggregate.rs 拆为 ggregate/{mod,compare,freeze,trends,position,daily,encounters}.rs
-- 重构：logparse.rs 拆为 logparse/{mod,scan,sniff}.rs
-- main.rs 中的帮助/错误/文件发现/读取移入 src/cli.rs
-- 补充各模块文档与 docs/ARCHITECTURE.md（数据流、事件对照表、扩展 checklist）
+- 重构：`report.rs` 拆为 `report/{mod,card,network,summary,insights}.rs`
+- 重构：`aggregate.rs` 拆为 `aggregate/{mod,compare,freeze,trends,position,daily,encounters}.rs`
+- 重构：`logparse.rs` 拆为 `logparse/{mod,scan,sniff}.rs`
+- `main.rs` 中的帮助/错误/文件发现/读取移入 `src/cli.rs`
+- 补充各模块文档与 `docs/ARCHITECTURE.md`（数据流、事件对照表、扩展 checklist）
 
 ## [0.7.0] - 2026-12-20
 

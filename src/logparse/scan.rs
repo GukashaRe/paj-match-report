@@ -122,10 +122,76 @@ pub fn build_players(val: &Val, my_guid: &str) -> (Vec<Vec<String>>, Vec<Player>
     (factions, players)
 }
 
-/// 带来源名的扫描：source 会写进每局，用于多文件合并
-pub fn scan_text(text: &str, source: &str) -> ScanResult {
-    let date = detect_date(text);
+/// 单块文本收集到的事件集合。并行扫描时每块各自收集一份，再按块顺序合并。
+#[derive(Default)]
+struct Collected {
+    combats: Vec<RawCombat>,
+    gameovers: Vec<Rec>,
+    results: Vec<(Rec, bool)>,
+    picks: Vec<(Rec, String)>,
+    caches: Vec<(Rec, String)>,
+    bans: Vec<(Rec, String)>,
+    conns: Vec<Conn>,
+    reconnect_reqs: Vec<Conn>,
+    closes: Vec<(Rec, String)>,
+    stuck: Vec<(Rec, f64, f64, f64)>,
+    fps: Vec<(Rec, FpsStat)>,
+    thermals: Vec<(Rec, i64)>,
+    load_starts: Vec<Rec>,
+    load_finishes: Vec<Rec>,
+    surrogate_rounds: Vec<Rec>,
+    monitors: Vec<Monitor>,
+    this_faction: Vec<(Rec, i64)>,
+    match_starts: Vec<Rec>,
+    match_successes: Vec<(Rec, String)>,
+    match_cancels: Vec<Rec>,
+    type_events: Vec<(Rec, usize)>,
+    surrender_totals: Vec<(Rec, i64)>,
+    problems: Vec<String>,
+    use_kcp: bool,
+    local_ip: String,
+    network: String,
+}
 
+impl Collected {
+    /// 把 `other` 的收集结果并入当前（保持事件按块顺序排列；标量取「先出现者」）。
+    fn merge(&mut self, other: Collected) {
+        self.combats.extend(other.combats);
+        self.gameovers.extend(other.gameovers);
+        self.results.extend(other.results);
+        self.picks.extend(other.picks);
+        self.caches.extend(other.caches);
+        self.bans.extend(other.bans);
+        self.conns.extend(other.conns);
+        self.reconnect_reqs.extend(other.reconnect_reqs);
+        self.closes.extend(other.closes);
+        self.stuck.extend(other.stuck);
+        self.fps.extend(other.fps);
+        self.thermals.extend(other.thermals);
+        self.load_starts.extend(other.load_starts);
+        self.load_finishes.extend(other.load_finishes);
+        self.surrogate_rounds.extend(other.surrogate_rounds);
+        self.monitors.extend(other.monitors);
+        self.this_faction.extend(other.this_faction);
+        self.match_starts.extend(other.match_starts);
+        self.match_successes.extend(other.match_successes);
+        self.match_cancels.extend(other.match_cancels);
+        self.type_events.extend(other.type_events);
+        self.surrender_totals.extend(other.surrender_totals);
+        self.problems.extend(other.problems);
+        self.use_kcp |= other.use_kcp;
+        if self.local_ip.is_empty() {
+            self.local_ip = other.local_ip;
+        }
+        if self.network.is_empty() {
+            self.network = other.network;
+        }
+    }
+}
+
+/// 逐行扫描一块文本，收集所有事件（不做对局组装与归属）。
+/// `date` 是整个文件的日期（由 [`detect_date`] 一次性算出），每块的 `Conn.date` 都用它。
+fn collect_events(text: &str, date: &str) -> Collected {
     let mut combats: Vec<RawCombat> = Vec::new();
     let mut gameovers: Vec<Rec> = Vec::new();
     let mut results: Vec<(Rec, bool)> = Vec::new();
@@ -248,7 +314,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
                 conns.push(Conn {
                     time: time.clone(),
                     secs,
-                    date: date.clone(),
+                    date: date.to_string(),
                     from: "客户端".to_string(),
                     to: addr,
                 });
@@ -271,14 +337,14 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
                     conns.push(Conn {
                         time: time.clone(),
                         secs,
-                        date: date.clone(),
+                        date: date.to_string(),
                         from: "重连请求".to_string(),
                         to: format!("{ip}:{port}"),
                     });
                     reconnect_reqs.push(Conn {
                         time: time.clone(),
                         secs,
-                        date: date.clone(),
+                        date: date.to_string(),
                         from: "重连".to_string(),
                         to: format!("{ip}:{port}"),
                     });
@@ -464,6 +530,145 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
             use_kcp = true;
         }
     }
+    Collected {
+        combats,
+        gameovers,
+        results,
+        picks,
+        caches,
+        bans,
+        conns,
+        reconnect_reqs,
+        closes,
+        stuck,
+        fps,
+        thermals,
+        load_starts,
+        load_finishes,
+        surrogate_rounds,
+        monitors,
+        this_faction,
+        match_starts,
+        match_successes,
+        match_cancels,
+        type_events,
+        surrender_totals,
+        problems,
+        use_kcp,
+        local_ip,
+        network,
+    }
+}
+
+/// 带来源名的扫描：source 会写进每局，用于多文件合并
+pub fn scan_text(text: &str, source: &str) -> ScanResult {
+    let date = detect_date(text);
+    finish_scan(collect_events(text, &date), &date, source)
+}
+
+/// 并行扫描：把文本按行边界切成若干块交给多线程收集事件，再按块顺序合并后统一组装。
+///
+/// 结果与 [`scan_text`] 完全一致（事件顺序、归属、标量标记都按块顺序合并）；
+/// 文本较小、单核或只有一块时自动退化为单线程。
+pub fn scan_text_parallel(text: &str, source: &str) -> ScanResult {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let chunks = split_line_chunks(text, threads, 256 * 1024);
+    if chunks.len() <= 1 {
+        return scan_text(text, source);
+    }
+    let date = detect_date(text);
+
+    let mut parts: Vec<Option<Collected>> = (0..chunks.len()).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = chunks
+            .iter()
+            .map(|chunk| {
+                let date = &date;
+                scope.spawn(move || collect_events(chunk, date))
+            })
+            .collect();
+        for (slot, h) in parts.iter_mut().zip(handles) {
+            *slot = h.join().ok();
+        }
+    });
+
+    // 某块线程 panic 的话退回单线程，保证结果完整而不是悄悄丢数据
+    if parts.iter().any(|p| p.is_none()) {
+        return scan_text(text, source);
+    }
+    let mut merged = Collected::default();
+    for p in parts {
+        merged.merge(p.unwrap());
+    }
+    finish_scan(merged, &date, source)
+}
+
+/// 把文本按行边界切成最多 `threads` 块；每块至少 `min_chunk` 字节才值得并行。
+fn split_line_chunks(text: &str, threads: usize, min_chunk: usize) -> Vec<&str> {
+    let threads = threads.max(1);
+    if threads == 1 || text.len() < min_chunk * 2 {
+        return vec![text];
+    }
+    let bytes = text.as_bytes();
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    for k in 1..threads {
+        let target = text.len() * k / threads;
+        if target <= start {
+            continue;
+        }
+        // 找到 target 之后的下一个换行，按整行切分（不会切开 UTF-8 字符）
+        let mut i = target;
+        while i < bytes.len() && bytes[i] != b'\n' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let end = i + 1;
+        if end > start {
+            chunks.push(&text[start..end]);
+            start = end;
+        }
+    }
+    if start < text.len() {
+        chunks.push(&text[start..]);
+    }
+    chunks
+}
+
+/// 组装对局并把事件归属到各局（单块结果与并行合并结果都走这里）。
+fn finish_scan(collected: Collected, date: &str, source: &str) -> ScanResult {
+    let Collected {
+        mut combats,
+        gameovers,
+        results,
+        picks,
+        caches,
+        bans,
+        conns,
+        reconnect_reqs,
+        closes,
+        stuck,
+        fps,
+        thermals,
+        load_starts,
+        load_finishes,
+        surrogate_rounds,
+        monitors,
+        this_faction,
+        match_starts,
+        match_successes,
+        match_cancels,
+        type_events,
+        surrender_totals,
+        mut problems,
+        use_kcp,
+        local_ip,
+        network,
+    } = collected;
 
     // ── 组装对局 ──
     combats.sort_by(|a, b| a.secs.partial_cmp(&b.secs).unwrap());
@@ -528,7 +733,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
             map_name: val.str_or("map_name", "?"),
             map_guid: val.str_or("map_guid", ""),
             source: source.to_string(),
-            date: date.clone(),
+            date: date.to_string(),
             match_id: val
                 .num_or("match_id")
                 .map(|n| format!("{}", n as i64))
