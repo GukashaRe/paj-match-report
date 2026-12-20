@@ -1,4 +1,19 @@
-//! 日志扫描：把日志切成对局，并关联时间线、网络、体验数据。
+//! 单份日志文本 -> 对局匹配数据（`Match` / `Conn`），日志事件识别都在这里。
+//!
+//! # 数据流
+//! 1. 逐行扫描，按时间戳前缀取出 `time` / `secs`；
+//! 2. 用一串 `else if line.contains(...)` 识别各类事件，先收进临时 Vec；
+//! 3. 以 `CombatGameStart` 记录切出每局，再把事件按时间窗口关联到对应局。
+//!
+//! # 新增一种事件时
+//! 1. 在顶部 `let mut xxx: Vec<...>` 建收集器；
+//! 2. 在 if/else-if 链里匹配日志行并 push；
+//! 3. 在「关联每条事件到对局窗口」部分按 `in_window(secs)` / `in_net(secs)` 归到局；
+//! 4. 若需要跨局信息（如匹配等待），参考 `match_successes` 的写法；
+//! 5. 给 `Match` 加字段（model.rs），在报表里展示（report/*），并补测试。
+//!
+//! 窗口口径：`in_window` = 本局开始 → 下一局开始；`in_net` = 本局开始 → 结束 + 15s
+//! （`stuck_data` 在结束后 6–10 秒才上报）。
 
 use std::collections::HashSet;
 
@@ -6,9 +21,8 @@ use crate::model::*;
 use crate::pyval::{parse_literal, Val};
 use crate::util::*;
 
-// ───────────────────────────── 日志解析 ─────────────────────────────
+use super::ScanResult;
 
-/// 一局结束时的行为埋点：(记录, 信号数, 快捷语 id→次数)
 type Monitor = (Rec, Option<i64>, Vec<(String, i64)>);
 
 pub struct RawCombat {
@@ -106,20 +120,6 @@ pub fn build_players(val: &Val, my_guid: &str) -> (Vec<Vec<String>>, Vec<Player>
         }
     }
     (factions, players)
-}
-
-/// 一次扫描的全部产出。
-#[derive(Debug, Default)]
-pub struct ScanResult {
-    pub matches: Vec<Match>,
-    pub conns: Vec<Conn>,
-    /// 解析过程中的非致命问题（不会中断报表）
-    pub problems: Vec<String>,
-}
-
-/// 单文件扫描（source 留空）
-pub fn scan_log(text: &str) -> ScanResult {
-    scan_text(text, "")
 }
 
 /// 带来源名的扫描：source 会写进每局，用于多文件合并
@@ -798,73 +798,4 @@ fn detect_date(text: &str) -> String {
         i += 1;
     }
     String::new()
-}
-
-// ───────────────────────────── 内容嗅探（不依赖扩展名） ─────────────────────────────
-
-/// 嗅探时读取的头部字节数
-pub const SNIFF_BYTES: usize = 64 * 1024;
-
-/// 嗅探结果
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Sniff {
-    /// 内容看起来是平安京客户端日志
-    pub is_log: bool,
-    /// 头部就出现了对局记录（优先选它）
-    pub has_combat: bool,
-}
-
-/// 强特征：任一命中即可判定是游戏日志
-const STRONG_MARKERS: [&str; 5] = [
-    "CombatGameStart",
-    "SwitchToLoaderContextTask",
-    "[CLIENT] Change Work Dir",
-    "asiocore",
-    "Netease/moba",
-];
-
-/// 弱特征：需要命中至少 2 个
-const WEAK_MARKERS: [&str; 6] = [
-    "[SCRIPT]",
-    "[DEVICE]",
-    "player_combat_logic",
-    "[BigLittleUtils]",
-    "com.netease.moba",
-    "device model is",
-];
-
-/// 只按内容判断是不是平安京客户端日志，**完全不看文件名/扩展名**。
-pub fn looks_like_game_log(head: &str) -> bool {
-    if STRONG_MARKERS.iter().any(|m| head.contains(m)) {
-        return true;
-    }
-    WEAK_MARKERS.iter().filter(|m| head.contains(*m)).count() >= 2
-}
-
-/// 对一段文本头部做嗅探
-pub fn sniff_text(head: &str) -> Sniff {
-    Sniff {
-        is_log: looks_like_game_log(head),
-        has_combat: head.contains("CombatGameStart"),
-    }
-}
-
-/// 读取文件头做嗅探；二进制（前 4KB 含 NUL）直接判为非日志。
-pub fn sniff_file(path: &std::path::Path) -> Sniff {
-    use std::io::Read;
-
-    let mut f = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return Sniff::default(),
-    };
-    let mut buf = vec![0u8; SNIFF_BYTES];
-    let n = match f.read(&mut buf) {
-        Ok(n) => n,
-        Err(_) => return Sniff::default(),
-    };
-    buf.truncate(n);
-    if buf.iter().take(4096).any(|b| *b == 0) {
-        return Sniff::default();
-    }
-    sniff_text(&String::from_utf8_lossy(&buf))
 }

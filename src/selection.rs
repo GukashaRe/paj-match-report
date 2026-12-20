@@ -1,4 +1,9 @@
-//! 「我」的解析：支持 guid / 精确昵称 / 唯一模糊匹配，并可列出全部候选。
+//! 「我」的解析与切换。
+//!
+//! * [`resolve_me`]：按 guid 精确 → 昵称精确 → 昵称包含（须唯一）找到目标 guid；
+//!   失败返回带候选列表的错误文本。
+//! * [`apply_me`]：按 guid 重新标记每局玩家的 `is_me`（支持多人日志里切换分析对象）。
+//! * [`all_players`] / [`me_label`]：`--list-players` 与报表头部「分析对象」用。
 
 use std::collections::BTreeMap;
 

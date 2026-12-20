@@ -1,93 +1,23 @@
 //! paj-match-report —— 《决战！平安京》对局日志「敌我数据 + 网络档案」命令行入口。
 //!
-//! 解析逻辑在 `logparse`，群体统计在 `aggregate`，渲染在 `render`/`report`，
-//! 「我」的解析在 `selection`。本文件只负责参数与流程。
+//! 本文件只做三件事：
+//! 1. 解析命令行参数（`--file / --merge / --scan / --history / --me / --brief` 等）；
+//! 2. 按参数收集日志文件（目录扫描交给 `discover`，默认发现与读取在 `cli`）；
+//! 3. 按固定顺序调用库：`logparse` 解析 → `aggregate` 合并/统计 → `report` 渲染。
+//!
+//! 业务逻辑都在库 crate（`src/lib.rs` 里声明的那几个模块），改功能时一般不用动这里。
 
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use paj_match_report::{aggregate, discover, logparse, report, selection};
 
-fn usage() -> String {
-    r#"paj-match-report —— 平安京对局日志「敌我数据 + 网络档案 + 群体统计」提取器
+mod cli;
 
-用法:
-  paj-match-report [选项] [日志文件...]
-
-输入:
-  -f, --file <路径>        指定日志（可重复；位置参数同义）
-      --merge <f1> <f2>…   合并多个日志做群体分析（可只给 --merge，后面跟文件）
-  -d, --scan <目录>        批量扫描目录内所有日志并合并显示（可重复给多个目录）
-  -H, --history <目录>     同上（别名，语义偏「历史趋势」）
-      --depth <N>          目录扫描递归层数（默认 2，范围 1–16）
-
-分析对象:
-      --me <昵称|guid>     「我」是谁；默认用日志里的本机玩家
-  -l, --list-players       只列出出现过的玩家（guid / 昵称 / 出场局数）
-
-输出:
-  -b, --brief              只输出汇总，不逐局打印明细
-      --no-color           关闭 ANSI 颜色（重定向到文件时建议开启）
-  -V, --version            显示版本号
-  -h, --help               显示本帮助
-
-每局: 服务器档案 + 10 人明细（组队/实验组）+ 车队明细 + 敌我对比 + 个人定位
-群体: S 组 vs 非 S 组胜率（含 z 检验）、隐藏分冻结、历史趋势、分组统计、实验分布、总览
-
-示例:
-  paj-match-report
-  paj-match-report --list-players
-  paj-match-report --me "未觉扒鸡开心过"
-  paj-match-report --merge a.txt b.txt c.txt --brief
-  paj-match-report --history "..\logs" --me 5c31c0104ed3bb9c91b641fe
-"#
-    .to_string()
-}
-
-fn fail(msg: &str, code: u8) -> ExitCode {
-    eprintln!("错误：{msg}");
-    ExitCode::from(code)
-}
-
-fn find_default_log() -> Option<PathBuf> {
-    let dir = env::current_dir().ok()?;
-    // (路径, 大小, 头部是否已有对局)
-    let mut best: Option<(PathBuf, u64, bool)> = None;
-    for entry in fs::read_dir(dir).ok()?.flatten() {
-        let p = entry.path();
-        if !p.is_file() {
-            continue;
-        }
-        let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        if len < 64 {
-            continue;
-        }
-        // 只看内容，不看扩展名
-        let sn = logparse::sniff_file(&p);
-        if !sn.is_log {
-            continue;
-        }
-        let better = match &best {
-            None => true,
-            Some((_, blen, bcombat)) => (sn.has_combat, len) > (*bcombat, *blen),
-        };
-        if better {
-            best = Some((p, len, sn.has_combat));
-        }
-    }
-    best.map(|(p, _, _)| p)
-}
-
-fn read_log(path: &Path) -> Result<String, String> {
-    let raw = fs::read(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
-    let s = String::from_utf8_lossy(&raw).to_string();
-    Ok(s.strip_prefix('\u{feff}')
-        .map(|x| x.to_string())
-        .unwrap_or(s))
-}
+use cli::{fail, find_default_log, read_log, usage};
 
 fn main() -> ExitCode {
     // 先收集成 Vec，便于 --merge 吃掉多个文件后继续解析剩余选项

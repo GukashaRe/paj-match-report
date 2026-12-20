@@ -1,4 +1,12 @@
-//! 表格渲染：tabled 构建、CJK 宽度对齐、渲染后上色。
+//! 表格渲染基础设施（与具体业务无关）。
+//!
+//! * [`build_table`]——tabled 圆角表格 + 自动列宽 + 逐列对齐。**不能用 `Width::wrap`**：
+//!   tabled 的折行会按字节截断 CJK，出现 `�`。
+//! * [`tint`] / [`paint`]——先按纯文本算宽度，再在渲染结果上按行上色；
+//!   ANSI 不参与列宽计算，所以不会错位。[`paint_seg`] 是上色的最小单元。
+//! * [`banner`] / [`section`]——报表头部与章节标题。
+//!
+//! 约定：不要在放进单元格的字符串里自己塞 ANSI 转义，交给 [`tint`]。
 
 use tabled::builder::Builder;
 use tabled::settings::object::Columns;

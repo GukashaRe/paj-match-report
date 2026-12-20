@@ -1,4 +1,14 @@
-//! 数据模型：玩家、对局、连接、网络与帧率统计。
+//! 数据模型：整个项目的核心类型都在这里。
+//!
+//! * [`Player`]——局内一名玩家。前几项分数来自 `combat_info.players_info`，
+//!   `group_guid` 用于车队识别；`is_supai` / `lose3_prob` / `proto_group` / `huiliu`
+//!   来自 `fuli_exp_parm` 实验分组；`is_me` 由 [`crate::selection::apply_me`] 写入（报表只读它）。
+//! * [`Match`]——一局。按「服务器档案 / 局内身份 / 时间线 / 网络 / 体验」分组，
+//!   字段在 [`crate::logparse::scan_text`] 里填充。
+//! * [`Conn`]——一次建链/重连记录，带 `date`（跨文件合并按 `(date, secs)` 归属到局）。
+//! * [`NetStat`] / [`FpsStat`]——KCP 卡顿与加载阶段的帧率聚合。
+//!
+//! 改字段前先看 `docs/ARCHITECTURE.md` 的数据流与「日志事件 → 字段」对照表。
 
 // ───────────────────────────── 数据模型 ─────────────────────────────
 

@@ -1,4 +1,9 @@
-//! 通用小工具：时间/数字格式化、均值、字段提取。
+//! 通用小工具：格式化与取数。
+//!
+//! * 数字：`fmt_num`（0 → `—`）、`fmt_num_opt`、`fmt_signed`（带正负号）；
+//! * 均值：`collect` 过滤掉人机与 0 分，`mean` 求平均——**所有报表均值都走这两个函数**；
+//! * 字段提取：`num_after` / `word_after` 从日志行里取「key 后第一个数字/词」，
+//!   `extract_after` 取标记后的子串（`logparse/scan.rs` 大量使用）。
 
 use crate::model::Player;
 

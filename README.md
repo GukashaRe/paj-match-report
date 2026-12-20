@@ -179,31 +179,54 @@ paj-match-report -d . --brief                  # 只看汇总
 
 ```
 src/
-├── main.rs        CLI：参数、多文件读取、流程编排（~300 行）
-├── lib.rs         库入口
-├── model.rs       Player / Match / Conn / NetStat / FpsStat
-├── pyval.rs       Python 字面量解析器
-├── logparse.rs    日志扫描（含日期探测、按文件来源标记）→ ScanResult
-├── aggregate.rs   合并去重、S 组对比 + z 检验、冻结检测、趋势分桶、迷你图
-├── discover.rs    目录批量扫描（内容嗅探 + 跳过策略 + 去重）
-├── selection.rs   「我」的解析与重标记
-├── render.rs      tabled 构建 / CJK 宽度 / 渲染后上色
-├── report.rs      所有表格渲染
-└── util.rs        格式化 / 均值 / 字段提取
+├── main.rs              CLI 流程：参数循环 → 收集文件 → 解析/合并 → 渲染
+├── cli.rs               帮助文本、错误退出、默认日志发现、读文件
+├── lib.rs               库入口 + 数据流/模块地图（新接手先看这里）
+├── model.rs             Player / Match / Conn / NetStat / FpsStat
+├── pyval.rs             Python 字面量解析器
+├── util.rs              格式化 / 均值 / 日志字段提取
+├── discover.rs          目录批量扫描（内容嗅探 + 跳过策略 + 去重）
+├── selection.rs         「我」的解析与切换
+├── render.rs            tabled 表格构建 / CJK 宽度 / 渲染后上色
+├── logparse/
+│   ├── mod.rs           ScanResult + scan_log（门面）
+│   ├── scan.rs          逐行扫描、事件识别、按时间窗口关联到局
+│   └── sniff.rs         内容嗅探（不看扩展名）
+├── aggregate/
+│   ├── mod.rs           合并去重 merge_matches / me_in
+│   ├── compare.rs       S 组 vs 非 S 组 + 双比例 z 检验
+│   ├── freeze.rs        隐藏分冻结检测
+│   ├── trends.rs        趋势分桶 + sparkline
+│   ├── position.rs      个人定位（我 vs 队/敌/全桌）
+│   ├── daily.rs         每日汇总
+│   └── encounters.rs    玩家相遇
+└── report/
+    ├── mod.rs           Meta / Extra / render_full（门面）
+    ├── card.rs          每局：档案卡 / 10 人明细 / 车队 / 个人定位
+    ├── network.rs       战斗服务器一览 / 连接清单
+    ├── summary.rs       对局总览 / 总体统计 / 分组统计 / 实验分布 / 玩家列表
+    └── insights.rs      S 组对比 / 冻结 / 趋势 / 每日 / 相遇 / 扫描摘要
+
 tests/
 ├── parse.rs       9 个解析与选择测试
-├── aggregate.rs   10 个群体统计测试
+├── aggregate.rs   15 个群体统计测试
 ├── sniff.rs       5 个内容嗅探测试
 └── discover.rs    7 个目录扫描测试
+
+docs/
+└── ARCHITECTURE.md     数据流、模块地图、日志事件对照表、扩展 checklist、常见坑
+
 .github/workflows/
 ├── ci.yml         三平台 fmt / clippy / test / build
 └── release.yml    打 tag 后自动构建 5 个平台产物并发布 Release
+
 scripts/
 └── bump-version.ps1  按 SemVer 升级版本号
 ```
 
-`cargo test` 共 **19 个测试**，`cargo build --release --offline` 无警告。
+`cargo test` 共 **36 个测试**，`cargo build --release --offline` 无警告。
 `.gitignore` 只忽略 `target/`（`vendor/` 必须提交才能离线构建）。
+想改代码/加功能前，先读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 健壮性
 

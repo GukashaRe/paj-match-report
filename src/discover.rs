@@ -1,6 +1,10 @@
 //! 目录批量扫描：递归找出所有日志文件，**扫不动的直接跳过并记录原因**。
 //!
-//! 判定完全靠 [`logparse::sniff_file`] 的内容嗅探，不依赖扩展名。
+//! 入口 [`scan_dirs`]，返回 [`ScanOutcome`]（命中文件、跳过项、计数）。
+//! 判定完全靠 [`crate::logparse::sniff_file`] 的内容嗅探，不依赖扩展名。
+//!
+//! 跳过策略：目录不存在/无权限、子目录读取失败、文件读失败、数量超限
+//! （默认 500 个日志 / 5 万条目）都会记进 `skipped` 而不中断；内容不像日志的只计数。
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

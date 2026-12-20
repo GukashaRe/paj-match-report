@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 重构：
+eport.rs 拆为 
+eport/{mod,card,network,summary,insights}.rs
+- 重构：ggregate.rs 拆为 ggregate/{mod,compare,freeze,trends,position,daily,encounters}.rs
+- 重构：logparse.rs 拆为 logparse/{mod,scan,sniff}.rs
+- main.rs 中的帮助/错误/文件发现/读取移入 src/cli.rs
+- 补充各模块文档与 docs/ARCHITECTURE.md（数据流、事件对照表、扩展 checklist）
+
 ## [0.7.0] - 2026-12-20
 
 ### Added
