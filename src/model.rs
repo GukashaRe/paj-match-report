@@ -148,6 +148,19 @@ pub struct Match {
     pub signals: Option<i64>,
     pub quick_chat: Vec<(String, i64)>,
     pub surrender_rounds: usize,
+    /// 投降投票最高票数
+    pub surrender_max_votes: Option<i64>,
+
+    // —— 匹配阶段 ——
+    /// 从点「开始匹配」到匹配成功的等待秒数
+    pub match_wait_secs: Option<f64>,
+    /// 本次匹配期间取消匹配的次数
+    pub match_cancels: usize,
+
+    // —— 局内交流 ——
+    /// 打字发言条数 / 总字数（不含信号与快捷语）
+    pub type_msgs: usize,
+    pub type_chars: usize,
 }
 
 impl Match {

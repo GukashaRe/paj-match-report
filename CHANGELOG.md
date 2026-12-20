@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
+### Added
+
+- **匹配阶段**：每局显示「匹配等待」秒数（最近一次开始匹配 → 匹配成功）与「本次匹配取消次数」；
+  总体统计新增「平均匹配等待（最快/最慢）」
+- **投降投票**显示最高票数（如「3 轮（最高 5 票）」）
+- **打字发言**：统计局内文字发言的条数与总字数（`OnInputConfirmed input_length=N`，N=0 不计）
+- 新增 1 个解析测试（总计 36 个）
+
+### Changed
+
+- 测试辅助函数拆出 `match_line()`，便于构造带额外事件的日志文本
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
@@ -78,7 +92,8 @@
 - 回大厅的重连被误算进上一局（网络窗口收敛到「结束 +15s」）
 - 探测 ping 污染建链统计（只统计本局战斗服与中继目标）
 
-[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.7.0
 [0.6.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.6.0
 [0.5.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.5.0
 [0.4.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.4.0

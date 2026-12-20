@@ -5,6 +5,13 @@ use paj_match_report::logparse;
 use paj_match_report::model::Conn;
 use paj_match_report::report;
 
+/// 一局的 CombatGameStart 日志行（模板）
+fn match_line(map_guid: &str, me_elo: f64) -> String {
+    format!(
+        "[10:00:05.000] M [SCRIPT] INFO-[x][CombatGameStart]Recieve CombatGameStart, player:me, combat_info:{{'cid': 'cc1', 'mid': '1.1.1.1', 'server_name': 'cc1_combat_1', 'subid': 1, 'gate_ip': '1.1.1.1', 'gate_port': 1000, 'faction_players': [['a1', 'a2', 'bot1'], ['me', 'b2']], 'players_info': {{'a1': {{'name': '敌人甲', 'is_robot': False, 'rank_level': 20, 'rank_score': 1200, 'match_score': 1000, 'model_rank_elo': 1300, 'amended_score': 1200, 'group_guid': 'g9', 'fuli_exp_parm': {{'5v0': {{'is_supai': False}}}}}}, 'a2': {{'name': '敌人乙', 'is_robot': False, 'rank_level': 18, 'rank_score': 900, 'match_score': 800, 'model_rank_elo': 900, 'amended_score': 900, 'group_guid': 'g9', 'fuli_exp_parm': {{'5v0': {{'is_supai': True}}}}}}, 'bot1': {{'name': '人机丙', 'is_robot': True, 'group_guid': ''}}, 'me': {{'name': '我', 'is_robot': False, 'rank_level': 21, 'rank_score': 965, 'match_score': 956, 'model_rank_elo': {me_elo}, 'amended_score': 965, 'group_guid': 'gm', 'fuli_exp_parm': {{'5v0': {{'is_supai': True}}}}}}, 'b2': {{'name': '队友丁', 'is_robot': False, 'rank_level': 19, 'rank_score': 1100, 'match_score': 1000, 'model_rank_elo': 1200, 'amended_score': 1100, 'group_guid': 'gb'}}}}, 'map_guid': '{map_guid}', 'map_name': 'pvp_5v5_match_pre', 'match_id': 3}}"
+    )
+}
+
 /// 造一局：我方 me(elo 可调) + b2，敌方 a1(1300) + a2(900) + 1 个人机
 fn make_match(
     map_guid: &str,
@@ -12,9 +19,7 @@ fn make_match(
     me_elo: f64,
     win: Option<bool>,
 ) -> paj_match_report::model::Match {
-    let line = format!(
-        "[10:00:05.000] M [SCRIPT] INFO-[x][CombatGameStart]Recieve CombatGameStart, player:me, combat_info:{{'cid': 'cc1', 'mid': '1.1.1.1', 'server_name': 'cc1_combat_1', 'subid': 1, 'gate_ip': '1.1.1.1', 'gate_port': 1000, 'faction_players': [['a1', 'a2', 'bot1'], ['me', 'b2']], 'players_info': {{'a1': {{'name': '敌人甲', 'is_robot': False, 'rank_level': 20, 'rank_score': 1200, 'match_score': 1000, 'model_rank_elo': 1300, 'amended_score': 1200, 'group_guid': 'g9', 'fuli_exp_parm': {{'5v0': {{'is_supai': False}}}}}}, 'a2': {{'name': '敌人乙', 'is_robot': False, 'rank_level': 18, 'rank_score': 900, 'match_score': 800, 'model_rank_elo': 900, 'amended_score': 900, 'group_guid': 'g9', 'fuli_exp_parm': {{'5v0': {{'is_supai': True}}}}}}, 'bot1': {{'name': '人机丙', 'is_robot': True, 'group_guid': ''}}, 'me': {{'name': '我', 'is_robot': False, 'rank_level': 21, 'rank_score': 965, 'match_score': 956, 'model_rank_elo': {me_elo}, 'amended_score': 965, 'group_guid': 'gm', 'fuli_exp_parm': {{'5v0': {{'is_supai': True}}}}}}, 'b2': {{'name': '队友丁', 'is_robot': False, 'rank_level': 19, 'rank_score': 1100, 'match_score': 1000, 'model_rank_elo': 1200, 'amended_score': 1100, 'group_guid': 'gb'}}}}, 'map_guid': '{map_guid}', 'map_name': 'pvp_5v5_match_pre', 'match_id': 3}}"
-    );
+    let line = match_line(map_guid, me_elo);
     let text = format!("2026-12-04 10:00:00 fake header\n{line}\n");
     let mut scan = logparse::scan_text(&text, "t.txt");
     assert_eq!(scan.matches.len(), 1, "模板应能解析出 1 局");
@@ -237,4 +242,33 @@ fn connection_attribution_respects_date() {
         line_day2.contains("第 2 局"),
         "12-05 的连接应归第 2 局: {line_day2}"
     );
+}
+
+#[test]
+fn match_wait_typing_and_surrender() {
+    let guid = "6b12b04aed3847ed403c9321";
+    let mut text = String::from("2026-12-04 10:00:00 fake header\n");
+    // 09:59:40 开始匹配，10:00:00 匹配成功 → 等待 20s
+    text.push_str(
+        "[09:59:40.000] M [SCRIPT] INFO-[x][PlayerEvent][EventOnPlayerStartMatchStart]\n",
+    );
+    text.push_str(&format!(
+        "[10:00:00.000] M [SCRIPT] INFO-[mb\\components\\player_match_logic.py:795][MatchSuccess][Match] MatchSuccess, map_guid:{guid}, start_tick:1\n"
+    ));
+    text.push_str(&match_line(guid, 1156.0));
+    text.push('\n');
+    // 匹配期间取消过 1 次（在成功之前）
+    text.push_str("[09:59:50.000] M [SCRIPT] INFO-[mb\\components\\player_match_logic.py:356][CancelMatch][CancelMatch] send request succ, reason: 1\n");
+    text.push_str("[10:01:00.000] M [SCRIPT] INFO-[engine\\cocos_ext\\uiext_base.py:2837][_OnInputEvent][RichTextFieldKeyboard] script_callback name=OnInputConfirmed input_length=12\n");
+    text.push_str("[10:01:01.000] M [SCRIPT] INFO-[engine\\cocos_ext\\uiext_base.py:2837][_OnInputEvent][RichTextFieldKeyboard] script_callback name=OnInputConfirmed input_length=0\n");
+    text.push_str("[10:01:02.000] M [SCRIPT] INFO-[gcore\\notifys\\surrender_notify.py:10][RunNotify][Surrender][Client] NotifySomeoneSurrender player_guid=931 is_surrender=True total=3\n");
+
+    let scan = logparse::scan_text(&text, "t.txt");
+    assert_eq!(scan.matches.len(), 1);
+    let m = &scan.matches[0];
+    assert_eq!(m.match_wait_secs, Some(20.0), "匹配成功 - 最近一次开始匹配");
+    assert_eq!(m.match_cancels, 1, "成功前取消过 1 次");
+    assert_eq!(m.type_msgs, 1, "input_length=0 不计");
+    assert_eq!(m.type_chars, 12);
+    assert_eq!(m.surrender_max_votes, Some(3));
 }

@@ -124,7 +124,31 @@ pub fn render_server_card(m: &Match, color: bool) -> String {
             }
         ),
     ));
-    short.push(("投降投票", format!("{} 轮", m.surrender_rounds)));
+    short.push((
+        "投降投票",
+        match m.surrender_max_votes {
+            Some(v) if m.surrender_rounds > 0 => {
+                format!("{} 轮（最高 {} 票）", m.surrender_rounds, v)
+            }
+            Some(v) => format!("0 轮（对手最高 {} 票）", v),
+            None => format!("{} 轮", m.surrender_rounds),
+        },
+    ));
+    short.push((
+        "匹配等待",
+        match m.match_wait_secs {
+            Some(w) => format!("{:.0} s　取消 {} 次", w, m.match_cancels),
+            None => "—".to_string(),
+        },
+    ));
+    short.push((
+        "打字发言",
+        if m.type_msgs == 0 {
+            "—".to_string()
+        } else {
+            format!("{} 条 / {} 字", m.type_msgs, m.type_chars)
+        },
+    ));
 
     let squads = squad_letters(m);
     let ally_squads: Vec<char> = squads
@@ -1063,6 +1087,18 @@ pub fn render_summary(matches: &[Match], color: bool) -> String {
         }
     }
 
+    let waits: Vec<f64> = matches.iter().filter_map(|m| m.match_wait_secs).collect();
+    if !waits.is_empty() {
+        rows.push(vec![
+            "平均匹配等待".to_string(),
+            format!(
+                "{:.0} 秒（最快 {:.0}s / 最慢 {:.0}s）",
+                mean(&waits).unwrap_or(0.0),
+                waits.iter().cloned().fold(f64::INFINITY, f64::min),
+                waits.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+            ),
+        ]);
+    }
     let total_conns: usize = matches.iter().map(|m| m.connects.len()).sum();
     rows.push(vec![
         "建链/重连次数".into(),

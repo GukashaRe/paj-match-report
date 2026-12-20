@@ -143,6 +143,14 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
     let mut surrogate_rounds: Vec<Rec> = Vec::new();
     let mut monitors: Vec<Monitor> = Vec::new();
     let mut this_faction: Vec<(Rec, i64)> = Vec::new();
+    // 匹配阶段：开始匹配 / 匹配成功(带 map_guid) / 取消匹配
+    let mut match_starts: Vec<Rec> = Vec::new();
+    let mut match_successes: Vec<(Rec, String)> = Vec::new();
+    let mut match_cancels: Vec<Rec> = Vec::new();
+    // 局内打字发言（条数 + 字数）
+    let mut type_events: Vec<(Rec, usize)> = Vec::new();
+    // 投降投票（total 票数）
+    let mut surrender_totals: Vec<(Rec, i64)> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut use_kcp = false;
     let mut local_ip = String::new();
@@ -354,6 +362,57 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
                 time,
                 text: line.to_string(),
             });
+        } else if line.contains("EventOnPlayerStartMatchStart") {
+            match_starts.push(Rec {
+                secs,
+                time: time.clone(),
+                text: line.to_string(),
+            });
+        } else if line.contains("MatchSuccess") && line.contains("player_match_logic.py") {
+            if let Some(pos) = line.find("map_guid:") {
+                let guid: String = line[pos + 9..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_hexdigit())
+                    .collect();
+                match_successes.push((
+                    Rec {
+                        secs,
+                        time: time.clone(),
+                        text: line.to_string(),
+                    },
+                    guid,
+                ));
+            }
+        } else if line.contains("CancelMatch") && line.contains("send request succ") {
+            match_cancels.push(Rec {
+                secs,
+                time: time.clone(),
+                text: line.to_string(),
+            });
+        } else if line.contains("OnInputConfirmed input_length=") {
+            if let Some(n) = num_after(line, "input_length=") {
+                if n > 0.0 {
+                    type_events.push((
+                        Rec {
+                            secs,
+                            time: time.clone(),
+                            text: line.to_string(),
+                        },
+                        n as usize,
+                    ));
+                }
+            }
+        } else if line.contains("NotifySomeoneSurrender") {
+            if let Some(n) = num_after(line, "total=") {
+                surrender_totals.push((
+                    Rec {
+                        secs,
+                        time: time.clone(),
+                        text: line.to_string(),
+                    },
+                    n as i64,
+                ));
+            }
         } else if line.contains("InitSurrenderUI") {
             surrogate_rounds.push(Rec {
                 secs,
@@ -500,6 +559,11 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
             signals: None,
             quick_chat: Vec::new(),
             surrender_rounds: 0,
+            surrender_max_votes: None,
+            match_wait_secs: None,
+            match_cancels: 0,
+            type_msgs: 0,
+            type_chars: 0,
         });
     }
 
@@ -656,11 +720,48 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
             matches[mi].quick_chat = qc.clone();
         }
 
-        // 投降轮次
+        // 投降轮次 / 最高票数
         matches[mi].surrender_rounds = surrogate_rounds
             .iter()
             .filter(|r| in_window(r.secs))
             .count();
+        matches[mi].surrender_max_votes = surrender_totals
+            .iter()
+            .filter(|(r, _)| in_window(r.secs))
+            .map(|(_, n)| *n)
+            .max();
+
+        // 打字发言（条数 / 总字数）
+        for (r, n) in type_events.iter() {
+            if in_window(r.secs) {
+                matches[mi].type_msgs += 1;
+                matches[mi].type_chars += *n;
+            }
+        }
+
+        // 匹配阶段：MatchSuccess(本局 map_guid) − 最近一次 StartMatch
+        if let Some((succ, _)) = match_successes
+            .iter()
+            .find(|(r, g)| !g.is_empty() && *g == matches[mi].map_guid && r.secs <= start)
+        {
+            if let Some(ms) = match_starts
+                .iter()
+                .filter(|r| r.secs <= succ.secs)
+                .max_by(|a, b| a.secs.partial_cmp(&b.secs).unwrap())
+            {
+                matches[mi].match_wait_secs = Some(succ.secs - ms.secs);
+            }
+            // 上一次成功匹配之后到本次成功之间的取消次数
+            let prev_succ = match_successes
+                .iter()
+                .filter(|(r, _)| r.secs < succ.secs)
+                .map(|(r, _)| r.secs)
+                .fold(f64::NEG_INFINITY, f64::max);
+            matches[mi].match_cancels = match_cancels
+                .iter()
+                .filter(|r| r.secs > prev_succ && r.secs <= succ.secs)
+                .count();
+        }
     }
 
     ScanResult {
