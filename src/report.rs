@@ -570,9 +570,14 @@ pub fn render_servers(matches: &[Match], color: bool) -> String {
                 targets.push(c.to.clone());
             }
         }
+        let when = if m.date.is_empty() {
+            m.time.clone()
+        } else {
+            format!("{} {}", short_date(&m.date), m.time)
+        };
         rows.push(vec![
             m.seq.to_string(),
-            m.time.clone(),
+            when,
             m.cid.clone(),
             format!("{}:{}", m.battle_ip, m.gate_port),
             m.subid.clone(),
@@ -585,6 +590,8 @@ pub fn render_servers(matches: &[Match], color: bool) -> String {
             },
             if m.net.rtt_n == 0 {
                 "—".to_string()
+            } else if m.net.rtt_max >= 200.0 {
+                format!("{:.0}ms ⚠", m.net.rtt_max)
             } else {
                 format!("{:.0}ms", m.net.rtt_max)
             },
@@ -621,15 +628,21 @@ pub fn render_servers(matches: &[Match], color: bool) -> String {
 
 pub fn render_connections(conns: &[Conn], matches: &[Match], color: bool) -> String {
     let mut sorted: Vec<&Conn> = conns.iter().collect();
-    sorted.sort_by(|a, b| a.secs.partial_cmp(&b.secs).unwrap());
+    sorted.sort_by(|a, b| {
+        a.date
+            .cmp(&b.date)
+            .then_with(|| a.secs.partial_cmp(&b.secs).unwrap())
+    });
 
     let mut rows: Vec<Vec<String>> = Vec::new();
     for c in sorted {
         let owner = matches
             .iter()
             .find(|m| {
+                // 多文件合并后必须同时比较日期，否则不同天的同一时刻会互相污染
+                let same_day = c.date.is_empty() || m.date.is_empty() || c.date == m.date;
                 let end = m.over_time_secs.map(|o| o + 15.0).unwrap_or(m.end_secs);
-                c.secs >= m.secs - 1.0 && c.secs < end
+                same_day && c.secs >= m.secs - 1.0 && c.secs < end
             })
             .map(|m| format!("第 {} 局", m.seq))
             .unwrap_or_else(|| "大厅/登录".to_string());
@@ -651,8 +664,13 @@ pub fn render_connections(conns: &[Conn], matches: &[Match], color: bool) -> Str
             "大厅/网关"
         };
 
+        let when = if c.date.is_empty() {
+            c.time.clone()
+        } else {
+            format!("{} {}", short_date(&c.date), c.time)
+        };
         rows.push(vec![
-            c.time.clone(),
+            when,
             format!("{} → {}", c.from, c.to),
             kind.to_string(),
             owner,
@@ -687,9 +705,14 @@ pub fn render_overview(matches: &[Match], color: bool) -> String {
             }
         };
 
+        let when = if m.date.is_empty() {
+            m.time.clone()
+        } else {
+            format!("{} {}", short_date(&m.date), m.time)
+        };
         rows.push(vec![
             m.seq.to_string(),
-            m.time.clone(),
+            when,
             m.duration_secs.map(fmt_dur).unwrap_or_else(|| "—".into()),
             match m.win {
                 Some(true) => "胜".into(),
@@ -762,6 +785,15 @@ pub fn render_overview(matches: &[Match], color: bool) -> String {
         ],
     );
     tint(t, color)
+}
+
+/// 2026-12-10 -> 12-10
+fn short_date(d: &str) -> &str {
+    if d.len() >= 10 {
+        &d[5..]
+    } else {
+        d
+    }
 }
 
 /// 真人局 / 人机局 分组统计
@@ -1175,6 +1207,10 @@ pub struct Extra {
     pub brief: bool,
     /// 目录扫描摘要
     pub scan: Option<ScanSummary>,
+    /// 每日汇总（多天日志）
+    pub daily: Vec<DayStat>,
+    /// 跨局反复出现的玩家
+    pub encounters: Vec<Encounter>,
 }
 
 /// 拼装完整报表
@@ -1246,6 +1282,20 @@ pub fn render_full(
     if !extra.trends.is_empty() {
         out.push_str(&section("历史趋势", color));
         out.push_str(&render_trends(&extra.trends, color));
+        out.push('\n');
+    }
+
+    // ── 每日汇总（多天才有意义）──
+    if extra.daily.len() > 1 {
+        out.push_str(&section("每日汇总", color));
+        out.push_str(&render_daily(&extra.daily, color));
+        out.push('\n');
+    }
+
+    // ── 玩家相遇（跨局遇到的真人）──
+    if !extra.encounters.is_empty() {
+        out.push_str(&section("玩家相遇（反复出现的真人）", color));
+        out.push_str(&render_encounters(&extra.encounters, color));
         out.push('\n');
     }
 
@@ -1586,4 +1636,101 @@ pub fn render_scan_summary(sum: &ScanSummary, color: bool) -> String {
         }
     }
     out
+}
+
+/// 每日汇总表（多天日志时出现）
+pub fn render_daily(days: &[DayStat], color: bool) -> String {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for d in days {
+        let elo = match (d.first_elo, d.last_elo) {
+            (Some(a), Some(b)) if (a - b).abs() < 1e-9 => format!("{:.0}", a),
+            (Some(a), Some(b)) => format!("{:.0} → {:.0}（{:+.0}）", a, b, b - a),
+            _ => "—".to_string(),
+        };
+        rows.push(vec![
+            d.date.clone(),
+            format!("{} 局", d.games),
+            format!("{} 胜 {} 负", d.wins, d.losses),
+            if d.wins + d.losses > 0 {
+                format!("{:.0}%", d.wins as f64 / (d.wins + d.losses) as f64 * 100.0)
+            } else {
+                "—".to_string()
+            },
+            format!("{}/{}", d.human_games, d.ai_games),
+            elo,
+            format!("{:.0} 次", d.avg_stuck),
+            d.avg_rtt_max
+                .map(|r| format!("{:.0}ms", r))
+                .unwrap_or_else(|| "—".into()),
+        ]);
+    }
+
+    let t = build_table(
+        vec![
+            "日期".into(),
+            "局数".into(),
+            "战绩".into(),
+            "胜率".into(),
+            "真人/人机".into(),
+            "隐藏分".into(),
+            "平均卡顿".into(),
+            "平均RTT峰值".into(),
+        ],
+        rows,
+        &[
+            Align::Left,
+            Align::Right,
+            Align::Center,
+            Align::Right,
+            Align::Center,
+            Align::Right,
+            Align::Right,
+            Align::Right,
+        ],
+    );
+    tint(t, color)
+}
+
+/// 玩家相遇表：跨局反复出现的其他真人
+pub fn render_encounters(list: &[Encounter], color: bool) -> String {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for e in list {
+        rows.push(vec![
+            e.name.clone(),
+            format!("{} 局", e.games),
+            format!("{}", e.as_ally),
+            format!("{}", e.as_enemy),
+            if e.games > 0 {
+                format!("{:.0}%", e.wins as f64 / e.games as f64 * 100.0)
+            } else {
+                "—".to_string()
+            },
+            if e.last_seen.is_empty() {
+                "—".to_string()
+            } else {
+                short_date(&e.last_seen).to_string()
+            },
+        ]);
+    }
+
+    let t = build_table(
+        vec![
+            "玩家".into(),
+            "出场".into(),
+            "队友".into(),
+            "对手".into(),
+            "所在阵营胜率".into(),
+            "最近一次".into(),
+        ],
+        rows,
+        &[
+            Align::Left,
+            Align::Right,
+            Align::Right,
+            Align::Right,
+            Align::Right,
+            Align::Center,
+        ],
+    );
+    tint(t, color)
 }

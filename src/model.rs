@@ -85,6 +85,8 @@ pub struct FpsStat {
 pub struct Conn {
     pub time: String,
     pub secs: f64,
+    /// 该连接所属日志的日期（YYYY-MM-DD）；多文件合并时用于归属判定
+    pub date: String,
     pub from: String,
     pub to: String,
 }

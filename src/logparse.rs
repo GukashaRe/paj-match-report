@@ -240,6 +240,7 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
                 conns.push(Conn {
                     time: time.clone(),
                     secs,
+                    date: date.clone(),
                     from: "客户端".to_string(),
                     to: addr,
                 });
@@ -262,12 +263,14 @@ pub fn scan_text(text: &str, source: &str) -> ScanResult {
                     conns.push(Conn {
                         time: time.clone(),
                         secs,
+                        date: date.clone(),
                         from: "重连请求".to_string(),
                         to: format!("{ip}:{port}"),
                     });
                     reconnect_reqs.push(Conn {
                         time: time.clone(),
                         secs,
+                        date: date.clone(),
                         from: "重连".to_string(),
                         to: format!("{ip}:{port}"),
                     });

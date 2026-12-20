@@ -2,6 +2,7 @@
 
 use paj_match_report::aggregate;
 use paj_match_report::logparse;
+use paj_match_report::model::Conn;
 use paj_match_report::report;
 
 /// 造一局：我方 me(elo 可调) + b2，敌方 a1(1300) + a2(900) + 1 个人机
@@ -144,4 +145,96 @@ fn report_renders_group_and_freeze_tables() {
     let f = report::render_freezes(&spans, false);
     assert!(f.contains("1156"));
     assert!(f.contains("连续"));
+}
+
+// ───────────────────────────── 0.6.0：每日汇总 / 玩家相遇 / 连接归属 ─────────────────────────────
+
+#[test]
+fn daily_stats_groups_by_date() {
+    let ms = vec![
+        make_match("d1", "2026-12-04", 1156.0, Some(true)),
+        make_match("d2", "2026-12-04", 1200.0, Some(false)),
+        make_match("d3", "2026-12-05", 1210.0, Some(true)),
+    ];
+    let days = aggregate::daily_stats(&ms, "me");
+    assert_eq!(days.len(), 2);
+    assert_eq!(days[0].date, "2026-12-04");
+    assert_eq!(days[0].games, 2);
+    assert_eq!(days[0].wins, 1);
+    assert_eq!(days[0].losses, 1);
+    assert_eq!(days[0].first_elo, Some(1156.0));
+    assert_eq!(days[0].last_elo, Some(1200.0));
+    assert_eq!(days[1].date, "2026-12-05");
+    assert_eq!(days[1].games, 1);
+}
+
+#[test]
+fn encounters_counts_ally_and_enemy_roles() {
+    let ms = vec![
+        make_match("e1", "2026-12-04", 1156.0, Some(true)),
+        make_match("e2", "2026-12-05", 1156.0, Some(false)),
+    ];
+    let list = aggregate::encounters(&ms, "me", 10);
+    assert_eq!(list.len(), 3, "除我以外的 3 名真人");
+
+    let mate = list.iter().find(|e| e.name == "队友丁").unwrap();
+    assert_eq!(mate.games, 2);
+    assert_eq!(mate.as_ally, 2);
+    assert_eq!(mate.as_enemy, 0);
+    assert_eq!(mate.wins, 1, "1 胜 1 负");
+    assert_eq!(mate.last_seen, "2026-12-05");
+
+    let foe = list.iter().find(|e| e.name == "敌人甲").unwrap();
+    assert_eq!(foe.games, 2);
+    assert_eq!(foe.as_ally, 0);
+    assert_eq!(foe.as_enemy, 2);
+    // 人机不在统计里
+    assert!(list.iter().all(|e| e.name != "人机丙"));
+}
+
+#[test]
+fn encounters_respects_limit() {
+    let ms = vec![
+        make_match("l1", "2026-12-04", 1156.0, Some(true)),
+        make_match("l2", "2026-12-05", 1156.0, Some(true)),
+    ];
+    let list = aggregate::encounters(&ms, "me", 2);
+    assert_eq!(list.len(), 2);
+}
+
+#[test]
+fn connection_attribution_respects_date() {
+    let m1 = make_match("c1", "2026-12-04", 1156.0, Some(true));
+    let m2 = make_match("c2", "2026-12-05", 1156.0, Some(true));
+
+    let conns = vec![
+        Conn {
+            time: "10:05:00.000".to_string(),
+            secs: 10.0 * 3600.0 + 5.0 * 60.0,
+            date: "2026-12-04".to_string(),
+            from: "客户端".to_string(),
+            to: "1.1.1.1:1".to_string(),
+        },
+        Conn {
+            time: "10:05:00.000".to_string(),
+            secs: 10.0 * 3600.0 + 5.0 * 60.0,
+            date: "2026-12-05".to_string(),
+            from: "客户端".to_string(),
+            to: "2.2.2.2:2".to_string(),
+        },
+    ];
+
+    // 走真实的 merge 流程（排序 + 重新编号），否则两个 match 的 seq 都是 1
+    let matches = aggregate::merge_matches(vec![vec![m1], vec![m2]]);
+    let out = report::render_connections(&conns, &matches, false);
+    let line_day1 = out.lines().find(|l| l.contains("1.1.1.1:1")).unwrap();
+    let line_day2 = out.lines().find(|l| l.contains("2.2.2.2:2")).unwrap();
+    assert!(
+        line_day1.contains("第 1 局"),
+        "12-04 的连接应归第 1 局: {line_day1}"
+    );
+    assert!(
+        line_day2.contains("第 2 局"),
+        "12-05 的连接应归第 2 局: {line_day2}"
+    );
 }

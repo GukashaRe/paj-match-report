@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
+### Added
+
+- **每日汇总**表（多天日志）：每天局数、胜负、胜率、真人/人机局数、隐藏分首末变化、平均卡顿、平均 RTT 峰值
+- **玩家相遇**表：跨局反复出现的真人（队友/对手次数、所在阵营胜率、最近一次出现）
+- 对局一览 / 战斗服务器一览 / 连接清单的时间列统一带上日期，多天合并后不会看串
+- 战斗服一览的 RTT 峰值 ≥ 200ms 标 `⚠`
+- 新增 4 个测试（总计 35 个）：每日汇总、玩家相遇、连接归属
+
+### Fixed
+
+- **多日日志合并后连接清单归属错乱**：连接与对局只按「当天秒数」匹配，不同天的同一时刻会串；
+  现在 `Conn` 带日期，按 `(日期, 秒数)` 匹配，连接清单也按日期排序
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
@@ -63,7 +78,8 @@
 - 回大厅的重连被误算进上一局（网络窗口收敛到「结束 +15s」）
 - 探测 ping 污染建链统计（只统计本局战斗服与中继目标）
 
-[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/GukashaRe/paj-match-report/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.6.0
 [0.5.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.5.0
 [0.4.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.4.0
 [0.3.0]: https://github.com/GukashaRe/paj-match-report/releases/tag/v0.3.0

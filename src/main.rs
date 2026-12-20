@@ -380,12 +380,25 @@ fn main() -> ExitCode {
         merged_files: file_count,
     };
 
+    let daily = if multi {
+        aggregate::daily_stats(&matches, &me_guid)
+    } else {
+        Vec::new()
+    };
+    let encounters = if me_guid.is_empty() {
+        Vec::new()
+    } else {
+        aggregate::encounters(&matches, &me_guid, 10)
+    };
+
     let extra = report::Extra {
         s_comp,
         freezes,
         trends,
         brief,
         scan: scan_summary,
+        daily,
+        encounters,
     };
 
     let out = report::render_full(&matches, &conns, &problems, &meta, &extra, color);
